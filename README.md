@@ -11,7 +11,9 @@ Navigatore offline Android di Archimede Projects.
 
 ## Libreria Italia già popolata (download consigliato)
 
-La [generazione della libreria dati Italia](https://github.com/archimede-projects/DriveNav/actions/runs/47306287174) è stata avviata. **Non è ancora verificata come pubblicata.** Dopo il successo, gli archivi dati appariranno nelle [Releases di DriveNav](https://github.com/archimede-projects/DriveNav/releases) con titolo "DriveNav Italia — libreria cartografica". Scaricare tutti gli ZIP di quella release ed estrarli nella medesima directory, senza creare cartelle DriveNav duplicate. Non servono download manuali dai fornitori. Il template vuoto resta solo un'alternativa.
+- **[Cartella dati DriveNav su Google Drive](https://drive.google.com/drive/folders/1ZOzaN-X8JrTvQbY4Mst7eUGqNXuJbR16)** — cartella privata, appena creata; archivi non ancora caricati.
+
+La [generazione della libreria dati Italia](https://github.com/archimede-projects/DriveNav/actions/runs/47306287174) è stata avviata. **Non è ancora verificata come pubblicata.** La pipeline esistente pubblica gli archivi intermedi nelle [Releases di DriveNav](https://github.com/archimede-projects/DriveNav/releases) con titolo "DriveNav Italia — libreria cartografica". La destinazione scelta per la distribuzione è Google Drive, dopo verifica e trasferimento dei dati. Estrarre tutti gli ZIP del pacchetto nella medesima directory, senza creare cartelle DriveNav duplicate. Non servono download manuali dai fornitori. Il template vuoto resta solo un'alternativa.
 
 Contenuto previsto: mappa PMTiles Italia, nove segmenti RD5, catalogo GeoNames IT.zip e SQLite, indice nuovo Nord Italia con sorgente testuale, metadati e licenze. Voci non disponibili. Il database Nord rigenerato non è il precedente pacchetto v2 autenticato e non è ancora autorizzato per l'uso da Android. La 0.1.0 riconosce i file ma non naviga.
 
