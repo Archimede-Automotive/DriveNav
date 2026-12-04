@@ -1,0 +1,88 @@
+name: North Italy search data validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/north_snapshot_urls.py'
+      - 'scripts/test_preindex_country_search.py'
+      - 'scripts/preindex_country_search.py'
+      - '.github/workflows/preindex-north-italy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: north-italy-search-validation
+  cancel-in-progress: false
+jobs:
+  preindex-north:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate indexer
+        run: python scripts/test_preindex_country_search.py
+      - name: Install extract tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y osmium-tool
+          python -m pip install 'osmium==4.3.2'
+      - name: Select and validate both northern extracts
+        run: |
+          set -euo pipefail
+          for region in nord-ovest nord-est; do
+            curl --fail --show-error --silent --location --max-redirs 5 --retry 2 --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 2097152 "https://download.geofabrik.de/europe/italy/$region/index.html" -o "$region.html"
+          done
+          python scripts/north_snapshot_urls.py > urls.txt
+          mapfile -t urls < urls.txt
+          test "${#urls[@]}" -eq 2
+          : > sources.tsv
+          for i in 0 1; do
+            url="${urls[$i]}"
+            curl --fail --show-error --silent --location --max-redirs 5 --retry 2 --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 4096 "$url.md5" -o "$i.md5"
+            curl --fail --show-error --silent --location --max-redirs 5 --retry 2 --proto '=https' --proto-redir '=https' --max-time 1800 --max-filesize 2147483648 "$url" -o "$i.osm.pbf"
+            expected=$(awk 'NR==1 {print $1}' "$i.md5")
+            [[ "$expected" =~ ^[0-9a-fA-F]{32}$ ]]
+            printf '%s  %s.osm.pbf\n' "$expected" "$i" | md5sum --check --strict
+            osmium fileinfo --input-format=pbf "$i.osm.pbf"
+            printf '%s\t%s\t%s\n' "$url" "$(sha256sum "$i.osm.pbf" | cut -d' ' -f1)" "$(stat -c%s "$i.osm.pbf")" >> sources.tsv
+            osmium tags-filter "$i.osm.pbf" nw/addr:housenumber nw/shop nw/amenity nw/office nw/tourism nw/leisure nw/healthcare nw/craft w/highway -o "$i-filtered.osm.pbf"
+            rm "$i.osm.pbf"
+          done
+          osmium merge 0-filtered.osm.pbf 1-filtered.osm.pbf -o north.osm.pbf
+          rm 0-filtered.osm.pbf 1-filtered.osm.pbf
+      - name: Generate and measure experimental northern database
+        run: |
+          set -euo pipefail
+          hash=$(sha256sum sources.tsv | cut -d' ' -f1)
+          python scripts/build_country_search.py IT north.osm.pbf north-text.gz --source-sha "$hash"
+          rm north.osm.pbf
+          python scripts/preindex_country_search.py IT north-text.gz IT-NORTH.sqlite manifest-IT-NORTH.json
+          python - <<'PY'
+          import json, pathlib
+          p=pathlib.Path("manifest-IT-NORTH.json")
+          m=json.loads(p.read_text())
+          m.update(scope="IT-NORTH",regions=["Piemonte","Valle d'Aosta","Lombardia","Liguria","Emilia-Romagna","Veneto","Trentino-Alto Adige","Friuli-Venezia Giulia"],source_manifest="sources.tsv",experimental=True)
+          m["text_pack_bytes"]=pathlib.Path("north-text.gz").stat().st_size
+          p.write_text(json.dumps(m,indent=2,ensure_ascii=False)+"\n")
+          PY
+          gzip -n -3 IT-NORTH.sqlite
+          sha256sum IT-NORTH.sqlite.gz > IT-NORTH.sqlite.gz.sha256
+          test "$(stat -c%s IT-NORTH.sqlite.gz)" -lt 2147483648
+          printf 'OpenStreetMap contributors — ODbL 1.0 https://www.openstreetmap.org/copyright\nNorthern Italy extracts only. Representative points, incomplete coverage. Experimental database, NOT installable in current DriveHome. See sources.tsv.\n' > SOURCE-IT-NORTH.txt
+          cat manifest-IT-NORTH.json
+          stat -c '%n %s bytes' IT-NORTH.sqlite.gz north-text.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-preindexed-IT-NORTH
+          path: |
+            IT-NORTH.sqlite.gz
+            IT-NORTH.sqlite.gz.sha256
+            manifest-IT-NORTH.json
+            sources.tsv
+            SOURCE-IT-NORTH.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

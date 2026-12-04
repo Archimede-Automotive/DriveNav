@@ -1,0 +1,49 @@
+name: Publish verified North Italy search data
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-north-search.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Fetch previously validated data artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run download 47201934747 --name experimental-preindexed-IT-NORTH --dir north
+          cd north
+          sha256sum --check IT-NORTH.sqlite.gz.sha256
+          test "$(stat -c%s IT-NORTH.sqlite.gz)" -eq 289459957
+          python - <<'PY'
+          import hashlib,gzip,json
+          with gzip.open("IT-NORTH.sqlite.gz","rb") as f:
+              h=hashlib.sha256()
+              n=0
+              while b:=f.read(65536):
+                  n+=len(b)
+                  if n>979062784: raise ValueError("Invalid size")
+                  h.update(b)
+          assert n==979062784 and h.hexdigest()=="56935341af2184f21e77d1d3325c80ee5b20c2ac239af982ea7da26cdc0868c9"
+          p="manifest-IT-NORTH.json"
+          m=json.load(open(p))
+          assert m["scope"]=="IT-NORTH" and m["records"]==5088036 and m["sqlite_sha256"]==h.hexdigest()
+          m["experimental"]=False
+          m["requires_drivehome"]="0.4.14.2.5"
+          with open(p,"w") as f: json.dump(m,f,ensure_ascii=False,indent=2)
+          PY
+          mv IT-NORTH.sqlite.gz DriveHome-search-IT-NORTH-v2.sqlite.gz
+          sha256sum DriveHome-search-IT-NORTH-v2.sqlite.gz > DriveHome-search-IT-NORTH-v2.sha256
+          printf 'OpenStreetMap contributors — ODbL 1.0 https://www.openstreetmap.org/copyright\nNorthern Italy (8 regions); incomplete coverage; representative points. Requires DriveHome 0.4.14.2.5 or compatible trusted importer. Import compressed file unchanged. Source provenance: sources.tsv.\n' > SOURCE-IT-NORTH.txt
+          gh release create search-v2-IT-NORTH-47201934747 DriveHome-search-IT-NORTH-v2.sqlite.gz DriveHome-search-IT-NORTH-v2.sha256 manifest-IT-NORTH.json sources.tsv SOURCE-IT-NORTH.txt --target "$GITHUB_SHA" --title "DriveHome North Italy search data v2" --notes-file SOURCE-IT-NORTH.txt --prerelease --latest=false

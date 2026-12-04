@@ -1,0 +1,121 @@
+name: Country search packs
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build_country_search.py'
+      - 'scripts/country_search_fixture.osm'
+      - '.github/workflows/country-search.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  country:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - code: IT
+            extract: europe/italy
+          - code: MA
+            extract: africa/morocco
+    concurrency:
+      group: country-search-${{ matrix.code }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install extract tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y osmium-tool
+          python -m pip install 'osmium==4.3.2'
+      - name: Validate exporter with synthetic OSM
+        run: |
+          python scripts/build_country_search.py IT scripts/country_search_fixture.osm fixture.gz --source-sha "$(sha256sum scripts/country_search_fixture.osm | cut -d' ' -f1)" --fixture
+          gzip -t fixture.gz
+          zcat fixture.gz | grep -q 'Via Prova'
+      - name: Generate country search data
+        env:
+          CODE: ${{ matrix.code }}
+          EXTRACT: ${{ matrix.extract }}
+        run: |
+          set -euo pipefail
+          # Geofabrik's latest alias may redirect to HTTP. Select a dated snapshot from
+          # the official HTTPS index instead, and never permit plaintext transport.
+          curl --fail --show-error --silent --location --max-redirs 5 --retry 2 --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 2097152 "https://download.geofabrik.de/$EXTRACT/index.html" -o country-index.html
+          source_url=$(python - "$EXTRACT" <<'PY'
+          import datetime
+          import re
+          import sys
+          from html.parser import HTMLParser
+          from urllib.parse import urljoin, urlsplit
+
+          extract = sys.argv[1]
+          assert extract in ("europe/italy", "africa/morocco")
+          base = "https://download.geofabrik.de/" + extract + "/index.html"
+          folder, country = extract.split("/")
+          pattern = re.compile(r"/" + folder + r"/(?:" + country + r"/)?" + country + r"-(\d{6})\.osm\.pbf")
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.urls = set()
+              def handle_starttag(self, tag, attrs):
+                  if tag == "a":
+                      href = dict(attrs).get("href")
+                      if href:
+                          self.urls.add(urljoin(base, href))
+          parser = Links()
+          with open("country-index.html", encoding="utf-8") as f:
+              parser.feed(f.read())
+          candidates = []
+          for url in parser.urls:
+              parts = urlsplit(url)
+              if parts.netloc != "download.geofabrik.de" or parts.scheme not in ("https", "http") or parts.query or parts.fragment:
+                  continue
+              match = pattern.fullmatch(parts.path)
+              if not match:
+                  continue
+              try:
+                  day = datetime.datetime.strptime(match[1], "%y%m%d").date()
+              except ValueError:
+                  continue
+              if not 0 <= (datetime.datetime.now(datetime.timezone.utc).date() - day).days <= 14:
+                  continue
+              secure = "https://download.geofabrik.de" + parts.path
+              if secure + ".md5" in parser.urls or "http://download.geofabrik.de" + parts.path + ".md5" in parser.urls:
+                  candidates.append((day, secure))
+          if not candidates:
+              raise SystemExit("No recent dated extract with checksum on official index")
+          print(max(candidates)[1])
+          PY
+          )
+          echo "Selected dated HTTPS extract: $source_url"
+          curl --fail --show-error --silent --location --max-redirs 5 --retry 2 --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 4096 "$source_url.md5" -o source.md5
+          curl --fail --show-error --silent --location --max-redirs 5 --retry 2 --proto '=https' --proto-redir '=https' --max-time 1800 --max-filesize 4294967296 "$source_url" -o source.osm.pbf
+          expected=$(awk 'NR==1 {print $1}' source.md5)
+          [[ "$expected" =~ ^[0-9a-fA-F]{32}$ ]]
+          printf '%s  source.osm.pbf\n' "$expected" | md5sum --check --strict
+          osmium fileinfo --input-format=pbf source.osm.pbf
+          hash=$(sha256sum source.osm.pbf | cut -d' ' -f1)
+          osmium tags-filter source.osm.pbf nw/addr:housenumber nw/shop nw/amenity nw/office nw/tourism nw/leisure nw/healthcare nw/craft w/highway -o filtered.osm.pbf
+          rm source.osm.pbf
+          python scripts/build_country_search.py "$CODE" filtered.osm.pbf "DriveHome-search-$CODE-v1.gz" --source-sha "$hash"
+          gzip -t "DriveHome-search-$CODE-v1.gz"
+          sha256sum "DriveHome-search-$CODE-v1.gz" > "DriveHome-search-$CODE-v1.sha256"
+          printf 'OpenStreetMap contributors — ODbL 1.0 https://www.openstreetmap.org/copyright\nSource: %s\nSource SHA256: %s\nData is an incomplete node/way-derived address, street and POI catalog; no guaranteed entrances.\nGenerated UTC: %s\n' "$source_url" "$hash" "$(date -u +%FT%TZ)" > "SOURCE-$CODE.txt"
+          test "$(stat -c%s "DriveHome-search-$CODE-v1.gz")" -lt 1073741824
+      - name: Publish data-only prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ matrix.code }}
+        run: |
+          set -euo pipefail
+          tag="search-v1-$CODE-$GITHUB_RUN_ID"
+          gh release create "$tag" "DriveHome-search-$CODE-v1.gz" "DriveHome-search-$CODE-v1.sha256" "SOURCE-$CODE.txt" --target "$GITHUB_SHA" --title "DriveHome search data $CODE (v1)" --notes-file "SOURCE-$CODE.txt" --prerelease --latest=false

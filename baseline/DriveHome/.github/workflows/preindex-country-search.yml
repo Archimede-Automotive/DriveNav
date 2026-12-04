@@ -1,0 +1,41 @@
+name: Preindexed search data validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preindex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [IT, MA]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate source and build offline SQLite
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ matrix.code }}
+        run: |
+          set -euo pipefail
+          gh release download "search-v1-$CODE-47192410398" --pattern "DriveHome-search-$CODE-v1.gz" --pattern "DriveHome-search-$CODE-v1.sha256" --pattern "SOURCE-$CODE.txt"
+          sha256sum --check "DriveHome-search-$CODE-v1.sha256"
+          python scripts/preindex_country_search.py "$CODE" "DriveHome-search-$CODE-v1.gz" "$CODE.sqlite" "manifest-$CODE.json"
+          gzip -n -3 "$CODE.sqlite"
+          sha256sum "$CODE.sqlite.gz" > "$CODE.sqlite.gz.sha256"
+          test "$(stat -c%s "$CODE.sqlite.gz")" -lt 2147483648
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-preindexed-${{ matrix.code }}
+          path: |
+            ${{ matrix.code }}.sqlite.gz
+            ${{ matrix.code }}.sqlite.gz.sha256
+            manifest-${{ matrix.code }}.json
+            SOURCE-${{ matrix.code }}.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
