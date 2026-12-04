@@ -26,6 +26,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Prepare pinned offline glyphs
+        run: python3 baseline/DriveHome/scripts/fetch_offline_glyphs.py
       - run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon --stacktrace
       - name: Verify manifest
         run: |
@@ -82,4 +84,4 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" DriveNav-data-template.zip --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed library foundation test. SAF selection and filename discovery only; navigation and GPS inactive." --prerelease
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed offline map and city-search test. External library required; GPS, detailed search and routing inactive." --prerelease

@@ -9,3 +9,7 @@ Stato: migrazione conservativa, nuove feature sospese fino al completamento dell
 7. Limiti, traffico opzionale con consenso.
 8. Integrazione DriveHome e collaudo QS8.
 Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata. APK firmati soltanto in Releases. Nessun root/telemetria/advertising. Freeze durante collaudo.
+
+## 0.2.0 — autorizzata dopo collaudo libreria
+- Primo incremento: SHA-256 manifest locale, PMTiles con descrittore SAF in sola lettura (nessuna duplicazione mappa), catalogo città FTS4 in cache privata, percorso leggibile e stato. Test su dispositivo richiesto.
+- Successivi: indice dettagliato autenticato, GPS previo consenso specifico, BRouter, UI automotive e guida. Congelare durante ogni collaudo. Nessun dato cartografico nell'APK; solo motori e glyphs.
