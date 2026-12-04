@@ -4,7 +4,7 @@ Navigatore offline Android di Archimede Projects.
 
 ## Download
 
-Versione 0.3.4 in compilazione: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Driving Cockpit, barra viaggio ridisegnata, ETA aggiornato, zoom con gesture e mappa più pulita. Indicazioni svolta, limiti, corsie e ricalcolo automatico non ancora attivi.
+Versione 0.3.5 in compilazione: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Scelta itinerari, risultato progressivo, ricalcolo automatico e avviso partenza. Svolte, limiti e corsie non ancora disponibili.
 
 - [DriveNav 0.3.3 — ultima versione collaudata parzialmente](https://github.com/archimede-projects/DriveNav/releases/tag/v0.3.3)
 

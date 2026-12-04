@@ -2,6 +2,9 @@ package com.archimede.drivenav
 
 import android.os.Bundle
 import android.Manifest
+import android.os.SystemClock
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -43,12 +46,13 @@ class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
   val store=LibraryStore(this)
-  setContent { DriveNavScreen(store) }
+  val session=ViewModelProvider(this)[RouteSession::class.java]
+  setContent { DriveNavScreen(store,session){moveTaskToBack(true)} }
  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun DriveNavScreen(store:LibraryStore){
+@Composable private fun DriveNavScreen(store:LibraryStore,session:RouteSession,minimize:()->Unit){
  var uri by remember{mutableStateOf(store.selected())}
  var revision by remember{mutableIntStateOf(0)}
  var status by remember{mutableStateOf<LibraryStatus?>(null)}
@@ -60,21 +64,22 @@ class MainActivity:ComponentActivity(){
  var verifyProgress by remember{mutableFloatStateOf(0f)}
  var verifying by remember{mutableStateOf(false)}
  var verifyJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
- var target by remember{mutableStateOf<CityResult?>(null)}
+ var target by session.target
  var routePrefs by remember{mutableStateOf(store.routePrefs())}
  var draftPrefs by remember{mutableStateOf(routePrefs)}
- var routeGeneration by remember{mutableIntStateOf(0)}
+ var routeGeneration by session.routeGeneration
  var reminder by remember{mutableStateOf(store.reminder())}
- var routes by remember{mutableStateOf<List<RouteChoice>>(emptyList())}
- var chosen by remember{mutableIntStateOf(0)}
- var routeBusy by remember{mutableStateOf(false)}
- var routeError by remember{mutableStateOf<String?>(null)}
- var routePartial by remember{mutableStateOf(false)}
- var routeJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
+ var routes by session.routes
+ var chosen by session.chosen
+ var routeBusy by session.routeBusy
+ var routeError by session.routeError
+ var routePartial by session.routePartial
+ var routeJob by session.routeJob
  var filterDialog by remember{mutableStateOf(false)}
- var departDialog by remember{mutableStateOf(false)}
- var routeFollowing by remember{mutableStateOf(false)}
+ var departurePulse by remember{mutableIntStateOf(0)}
+ var routeFollowing by session.routeFollowing
  var endDialog by remember{mutableStateOf(false)}
+ var lastReroute by remember{mutableLongStateOf(-60_000L)}
  var headingUp by remember{mutableStateOf(store.headingUp())}
  var autoZoom by remember{mutableStateOf(store.autoZoom())}
  var zoomButtons by remember{mutableStateOf(store.zoomButtons())}
@@ -82,6 +87,7 @@ class MainActivity:ComponentActivity(){
  var camera by remember{mutableStateOf<CameraPosition?>(null)}
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
+ val voice=rememberDepartureVoice(context)
  var gpsEnabled by rememberSaveable{mutableStateOf(store.gpsEnabled(preciseGpsAllowed(context)))}
  var pendingRoute by remember{mutableStateOf(false)}
  var gestureTick by remember{mutableIntStateOf(0)}
@@ -98,12 +104,16 @@ class MainActivity:ComponentActivity(){
  var routeProgress by remember(activePreview){mutableStateOf<RouteProgress?>(null)}
  var progressState by remember(activePreview){mutableStateOf(ProgressState.WAITING)}
  val tracker=remember(activePreview){activePreview?.let{RouteProgressTracker(it)}}
+ var deviation by remember(activePreview){mutableStateOf(DeviationEvidence())}
  LaunchedEffect(tracker,gps.fix,screen){
   val t=tracker?:return@LaunchedEffect
   val fix=gps.fix
-  if(screen!="map"||fix==null||fix.accuracy>35f){progressState=ProgressState.WAITING;return@LaunchedEffect}
+  if(screen!="map"||fix==null||fix.accuracy>35f){deviation=DeviationEvidence();progressState=ProgressState.WAITING;return@LaunchedEffect}
   val match=withContext(Dispatchers.Default){t.match(fix,routeProgress)}
-  if(match==null)progressState=ProgressState.OFF_ROUTE else{routeProgress=match;progressState=ProgressState.ON_ROUTE}
+  if(match==null){
+   deviation=deviation.observe(fix.elapsedNanos,fix.accuracy)
+   progressState=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.WAITING
+  }else{deviation=DeviationEvidence();routeProgress=match;progressState=ProgressState.ON_ROUTE}
  }
  LaunchedEffect(routeFollowing,following,gestureTick,screen){
   if(routeFollowing&&!following&&screen=="map"&&gpsEnabled){delay(8000);following=true;recenter++}
@@ -113,7 +123,7 @@ class MainActivity:ComponentActivity(){
   gpsPermission=preciseGpsAllowed(context)
   if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
  }
- fun clearRoute(){pendingRoute=false;endDialog=false;departDialog=false;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false}
+ fun clearRoute(){pendingRoute=false;endDialog=false;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false}
  fun calculateRoute(){
   val destination=target?:return
   val from=gps.fix
@@ -127,16 +137,47 @@ class MainActivity:ComponentActivity(){
   clearRoute();following=false;routeBusy=true
   val generation=routeGeneration
   val prefs=routePrefs
-  routeJob=scope.launch{
+  routeJob=session.viewModelScope.launch{
    try{
-    val result=DriveRouter(context,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),prefs)
-    if(generation==routeGeneration){routes=result.choices;routeError=result.error;routePartial=result.partial}
+    val result=DriveRouter(context.applicationContext,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),prefs,onUpdate={batch->
+     session.viewModelScope.launch{if(generation==routeGeneration && !routeFollowing){val selected=routes.getOrNull(chosen)?.route?.preview;routes=batch.choices;chosen=routes.indexOfFirst{it.route.preview==selected}.coerceAtLeast(0);routePartial=true}}
+    })
+    if(generation==routeGeneration){val selected=routes.getOrNull(chosen)?.route?.preview;routes=result.choices;chosen=routes.indexOfFirst{it.route.preview==selected}.coerceAtLeast(0);routeError=result.error;routePartial=result.partial}
    }finally{if(generation==routeGeneration)routeBusy=false}
   }
  }
  LaunchedEffect(pendingRoute,gps.fix,screen){if(pendingRoute&&screen=="map"&&gps.fix?.let{it.accuracy<=35f}==true)calculateRoute()}
  LaunchedEffect(pendingRoute){if(pendingRoute){delay(45000);pendingRoute=false;routeError="Posizione non ancora precisa. Riprova all’aperto con GPS attivo."}}
- fun startRoute(){departDialog=false;routeFollowing=true;following=true;recenter++}
+ fun startRoute(){
+  if(routes.isEmpty())return
+  // Starting the selected first result cancels only the optional comparisons.
+  routeGeneration++;routeJob?.cancel();routeBusy=false
+  routes=listOf(routes[chosen]);chosen=0;routeFollowing=true;following=true;recenter++;lastReroute=-60_000L
+  if(reminder){departurePulse++;voice?.invoke()}
+ }
+ fun reroute(){
+  val destination=target?:return
+  val from=gps.fix?:return
+  val tree=uri?:return
+  if(!routeFollowing||routeBusy||from.accuracy>25f)return
+  lastReroute=SystemClock.elapsedRealtime()
+  val previous=routes.getOrNull(chosen)?.route
+  val prefs=if(previous!=null && !previous.paid && previous.tagsComplete)routePrefs.copy(toll=true) else routePrefs
+  val generation=++routeGeneration
+  routeBusy=true;routeError=null
+  routeJob=session.viewModelScope.launch{
+   try{
+    val result=DriveRouter(context.applicationContext,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),prefs,single=true,shortOnly=previous?.origin=="distance")
+    if(generation==routeGeneration && routeFollowing){
+     if(result.choices.isNotEmpty()){routes=listOf(result.choices.first());chosen=0;routePartial=result.partial;routeError=null}
+     else routeError="Ricalcolo non riuscito · nuovo tentativo automatico"
+    }
+   }finally{if(generation==routeGeneration)routeBusy=false}
+  }
+ }
+ LaunchedEffect(routeFollowing,progressState,gps.fix,routeBusy,endDialog){
+  if(routeFollowing && !endDialog && progressState==ProgressState.OFF_ROUTE && !routeBusy && SystemClock.elapsedRealtime()-lastReroute>=30_000L)reroute()
+ }
  fun endRoute(){clearRoute();target=null;following=gpsEnabled;recenter++}
  var importing by remember{mutableStateOf(false)}
  var importProgress by remember{mutableFloatStateOf(0f)}
@@ -168,7 +209,9 @@ class MainActivity:ComponentActivity(){
   }
  }
  LaunchedEffect(uri,revision){
-  clearRoute();status=null;verifyText=null;target=null;camera=null
+  val libraryKey=uri?.toString()
+  if(session.libraryKey!=libraryKey || revision!=0){clearRoute();target=null;camera=null}
+  session.libraryKey=libraryKey;status=null;verifyText=null
   val selected=uri
   if(selected!=null){
    busy=true
@@ -177,11 +220,10 @@ class MainActivity:ComponentActivity(){
  }
  val selected=uri
  val connected=selected!=null && status!=null && status?.error==null
- BackHandler(screen!="map"||routeFollowing){if(!importing){if(screen!="map")screen="map" else endDialog=true}}
+ BackHandler(screen!="map"||routeFollowing||routeBusy){if(!importing){if(screen!="map")screen="map" else if(routeFollowing)endDialog=true else minimize()}}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
   if(filterDialog)AlertDialog(onDismissRequest={filterDialog=false},title={Text("Preferenze itinerario")},text={RoutePreferences(draftPrefs){draftPrefs=it}},confirmButton={Button(onClick={routePrefs=draftPrefs;store.setRoutePrefs(routePrefs);filterDialog=false;clearRoute();calculateRoute()}){Text("Calcola")}},dismissButton={TextButton(onClick={filterDialog=false}){Text("Chiudi")}})
-  if(departDialog)DepartureReminder({departDialog=false},{startRoute()})
   if(endDialog)EndRouteDialog(target?.name.orEmpty(),{endDialog=false},{endRoute()})
   Scaffold(contentWindowInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)){padding->
    val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
@@ -251,7 +293,7 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Itinerari",style=MaterialTheme.typography.titleLarge)
       RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
-      ListItem(headlineContent={Text("Promemoria fari e cintura")},trailingContent={Switch(checked=reminder,onCheckedChange={reminder=it;store.setReminder(it)})})
+      ListItem(headlineContent={Text("Avviso vocale e icone fari/cintura")},trailingContent={Switch(checked=reminder,onCheckedChange={reminder=it;store.setReminder(it)})})
       HorizontalDivider()
       Text("Posizione e guida",style=MaterialTheme.typography.titleLarge)
       ListItem(headlineContent={Text("Orientamento nel senso di marcia")},trailingContent={Switch(checked=headingUp,onCheckedChange={headingUp=it;store.setHeadingUp(it)})})
@@ -259,6 +301,7 @@ class MainActivity:ComponentActivity(){
       ListItem(headlineContent={Text("Pulsanti zoom")},supportingContent={Text("Facoltativi per accessibilità; puoi usare due dita sulla mappa.")},trailingContent={Switch(checked=zoomButtons,onCheckedChange={zoomButtons=it;store.setZoomButtons(it)})})
       ListItem(headlineContent={Text("Prospettiva 3D")},trailingContent={Switch(checked=perspective,onCheckedChange={perspective=it;store.setPerspective(it)})})
       ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("Durante mappa e ricerca in primo piano. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
+      Text(gps.diagnostic,style=MaterialTheme.typography.bodyMedium)
       Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti stradali non sono ancora disponibili; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
       Text("Aspetto",style=MaterialTheme.typography.titleLarge)
@@ -268,13 +311,13 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.4",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night 0.3.5",style=MaterialTheme.typography.titleMedium)
       Text("Anteprima offline con posizione e velocità GPS. Anteprima itinerari offline con confronto. Indirizzi, tariffari, svolte, rerouting e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
     else->Column(body){
      if(routeFollowing){
-      DrivingHeader(progressState,dark)
+      DrivingHeader(progressState,dark,routeBusy)
      }else Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).heightIn(min=56.dp).clickable(enabled=connected){screen="search"}){
        Column(Modifier.padding(horizontal=16.dp,vertical=9.dp)){
@@ -288,15 +331,16 @@ class MainActivity:ComponentActivity(){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
         OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it;if(routeFollowing&&!following)gestureTick++},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureTick++},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress,showZoomButtons=zoomButtons)
+        if(routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))
         if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
         }
        }
       }
       if(routes.isNotEmpty()&&!routeFollowing){
-       RouteChoicePanel(routes,chosen,{chosen=it},{if(reminder)departDialog=true else startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,Modifier.fillMaxWidth().heightIn(max=300.dp))
+       RouteChoicePanel(routes,chosen,{chosen=it},{startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,routeBusy,Modifier.fillMaxWidth().heightIn(max=320.dp))
       }else if(routeFollowing){
-       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,{endDialog=true},{calculateRoute()})
+       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,{endDialog=true},{reroute()})
       }else target?.let{item->
        Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -306,7 +350,7 @@ class MainActivity:ComponentActivity(){
          }
          if(routeBusy||pendingRoute){LinearProgressIndicator(Modifier.fillMaxWidth());Text(if(pendingRoute)"Acquisizione posizione GPS…" else "Calcolo itinerari offline…");TextButton(onClick={clearRoute()}){Text("Annulla")}}
          else Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-          OutlinedButton(onClick={filterDialog=true},modifier=Modifier.weight(1f).heightIn(min=56.dp)){Text("Filtri")}
+          OutlinedButton(onClick={draftPrefs=routePrefs;filterDialog=true},modifier=Modifier.weight(1f).heightIn(min=56.dp)){Text("Filtri")}
           Button(onClick={calculateRoute()},modifier=Modifier.weight(1f).heightIn(min=56.dp)){Text("Itinerari")}
          }
          routeError?.let{Text(it,color=MaterialTheme.colorScheme.error)}

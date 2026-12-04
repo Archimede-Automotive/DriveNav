@@ -154,13 +154,13 @@ import kotlinx.coroutines.launch
   onDispose{disposed=true;lifecycle.removeObserver(observer);stop();view.onDestroy()}
  }
  LaunchedEffect(style,routes,chosenRoute,routeFollowing,progress){
-  fun geo(list:List<RoutePreview>):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
-   list.forEach{route->put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","LineString").put("coordinates",JSONArray().apply{route.points.forEach{p->put(JSONArray().put(p.lon).put(p.lat))}})))}
+  fun geo(list:List<Pair<Int,RoutePreview>>):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
+   list.forEach{(index,route)->put(JSONObject().put("type","Feature").put("properties",JSONObject().put("routeColor",routeColor(index))).put("geometry",JSONObject().put("type","LineString").put("coordinates",JSONArray().apply{route.points.forEach{p->put(JSONArray().put(p.lon).put(p.lat))}})))}
   }).toString()
   val chosen=routes.getOrNull(chosenRoute)
-  style?.getSourceAs<GeoJsonSource>("route-alternatives")?.setGeoJson(geo(if(routeFollowing)emptyList() else routes.filterIndexed{i,_->i!=chosenRoute}))
+  style?.getSourceAs<GeoJsonSource>("route-alternatives")?.setGeoJson(geo(if(routeFollowing)emptyList() else routes.mapIndexed{i,r->i to r}.filter{it.first!=chosenRoute}))
   val remaining=if(routeFollowing)chosen?.let{it.copy(points=it.remainingPoints(progress))} else chosen
-  style?.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(geo(listOfNotNull(remaining).filter{it.points.size>=2}))
+  style?.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(geo(listOfNotNull(remaining).filter{it.points.size>=2}.map{(if(routeFollowing)0 else chosenRoute) to it}))
   val end=chosen?.points?.lastOrNull()
   style?.getSourceAs<GeoJsonSource>("route-destination")?.setGeoJson(if(end!=null)pointGeoJson(end.lat,end.lon) else "{\"type\":\"FeatureCollection\",\"features\":[]}")
  }
@@ -262,8 +262,9 @@ import kotlinx.coroutines.launch
     }
     FilledTonalButton(onClick=onPerspective,enabled=ready,modifier=Modifier.size(56.dp),contentPadding=PaddingValues(0.dp)){Text(if(perspective)"3D" else "2D")}
    }
-   if(!routeFollowing || !following || gps.fix==null)FilledTonalIconButton(onClick={manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(following&&gps.fix!=null)Color(0xFF1968BE) else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(following&&gps.fix!=null)Color.White else MaterialTheme.colorScheme.onSurfaceVariant)){
-    Icon(painterResource(R.drawable.ic_nav_locate),contentDescription="Localizzami",modifier=Modifier.size(28.dp))
+   if(routeFollowing&&!following)FilledTonalButton(onClick={manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).heightIn(min=56.dp)){Icon(painterResource(R.drawable.ic_nav_locate),contentDescription=null,modifier=Modifier.size(22.dp));Spacer(Modifier.width(6.dp));Text("Ricentra")}
+   else if(!routeFollowing || gps.fix==null)FilledTonalIconButton(onClick={manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(following&&gps.fix!=null)Color(0xFF1968BE) else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(following&&gps.fix!=null)Color.White else MaterialTheme.colorScheme.onSurfaceVariant)){
+    Icon(painterResource(R.drawable.ic_nav_locate),contentDescription=if(routeFollowing)"Ricentra" else "Localizzami",modifier=Modifier.size(28.dp))
    }
    Column(Modifier.align(Alignment.BottomStart).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     if(gps.status!="GPS attivo" && gps.status!="GPS disattivato")Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface){Text(gps.status,modifier=Modifier.padding(6.dp),style=MaterialTheme.typography.labelMedium)}

@@ -1,6 +1,10 @@
 package com.archimede.drivenav
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,27 +31,31 @@ internal fun distance(metres:Int)=if(metres<1000)"$metres m" else String.format(
   }
  }
 }
-@Composable internal fun RouteChoicePanel(choices:List<RouteChoice>,chosen:Int,onChoose:(Int)->Unit,onStart:()->Unit,onFilters:()->Unit,onClose:()->Unit,partial:Boolean,modifier:Modifier=Modifier){
- Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+internal fun routeColor(index:Int):String=when(index){0->"#4B9DFF";1->"#F06470";else->"#E6B650"}
+@Composable internal fun RouteChoicePanel(choices:List<RouteChoice>,chosen:Int,onChoose:(Int)->Unit,onStart:()->Unit,onFilters:()->Unit,onClose:()->Unit,partial:Boolean,calculating:Boolean,modifier:Modifier=Modifier){
+ Column(modifier.padding(horizontal=12.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){Text("Scegli itinerario",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f));TextButton(onClick=onFilters){Text("Filtri")};TextButton(onClick=onClose){Text("Chiudi")}}
-  choices.forEachIndexed{i,item->
-   val p=item.route.preview
-   Card(onClick={onChoose(i)},colors=CardDefaults.cardColors(containerColor=if(i==chosen)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)){
-    Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-     RadioButton(selected=i==chosen,onClick=null)
-     Column(Modifier.weight(1f)){
-      Text(item.label,style=MaterialTheme.typography.titleMedium)
-      Text(duration(p.seconds)+" · "+distance(p.metres),style=MaterialTheme.typography.titleLarge)
-      Text("Arrivo stimato "+LocalTime.now().plusSeconds(p.seconds.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))+" · "+RouteChoices.tollLabel(item.route),style=MaterialTheme.typography.bodySmall)
+  Column(Modifier.weight(1f,false).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+   choices.forEachIndexed{i,item->
+    val p=item.route.preview
+    val accent=Color(android.graphics.Color.parseColor(routeColor(i)))
+    Surface(onClick={onChoose(i)},shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,border=BorderStroke(if(i==chosen)2.dp else 1.dp,if(i==chosen)accent else MaterialTheme.colorScheme.outlineVariant)){
+     Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+      Box(Modifier.size(12.dp).background(accent,CircleShape))
+      Column(Modifier.weight(1f)){
+       Text(item.label,style=MaterialTheme.typography.labelLarge)
+       Text(duration(p.seconds)+" · "+distance(p.metres),style=MaterialTheme.typography.titleMedium)
+       Text(RouteChoices.tollLabel(item.route),style=MaterialTheme.typography.bodySmall)
+      }
+      RadioButton(selected=i==chosen,onClick=null,colors=RadioButtonDefaults.colors(selectedColor=accent))
      }
     }
    }
+   if(calculating){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Ricerca alternative… Puoi già partire.",style=MaterialTheme.typography.bodySmall)}
+   else if(partial)Text("Confronto parziale",style=MaterialTheme.typography.bodySmall)
+   Text("Stime offline · senza traffico live",style=MaterialTheme.typography.bodySmall)
   }
-  if(partial)Text("Una parte dei calcoli non è riuscita; confronto non completo.",style=MaterialTheme.typography.bodySmall)
-  Text("Stime offline, senza traffico in tempo reale.",style=MaterialTheme.typography.bodySmall)
-  Button(onClick=onStart,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Parti")}
+  val selected=choices.getOrNull(chosen)
+  if(selected!=null)Button(onClick=onStart,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Parti · "+duration(selected.route.preview.seconds))}
  }
-}
-@Composable internal fun DepartureReminder(onDismiss:()->Unit,onStart:()->Unit){
- AlertDialog(onDismissRequest=onDismiss,title={Text("Pronto a partire?")},text={Column(verticalArrangement=Arrangement.spacedBy(14.dp)){Text("Controlla i fari",style=MaterialTheme.typography.titleLarge);Text("Allaccia la cintura",style=MaterialTheme.typography.titleLarge);Text("Verifica anche le cinture dei passeggeri.")}},confirmButton={Button(onClick=onStart,modifier=Modifier.heightIn(min=56.dp)){Text("Parti")}},dismissButton={TextButton(onClick=onDismiss){Text("Annulla")}})
 }

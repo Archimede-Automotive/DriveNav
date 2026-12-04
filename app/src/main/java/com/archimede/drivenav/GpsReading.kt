@@ -18,7 +18,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 
 internal fun preciseGpsAllowed(context:Context)=context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
-internal data class GpsReading(val fix:GpsFix?,val kmh:Int?,val status:String)
+internal data class GpsReading(val fix:GpsFix?,val kmh:Int?,val status:String,val diagnostic:String="GPS non attivo")
 
 @SuppressLint("MissingPermission") // Runtime precise-permission check immediately before registration; SecurityException handled.
 @Composable internal fun rememberGps(enabled:Boolean,permission:Boolean):GpsReading {
@@ -76,5 +76,6 @@ internal data class GpsReading(val fix:GpsFix?,val kmh:Int?,val status:String)
   onDispose{lifecycle.removeObserver(observer);stop()}
  }
  val fix=if(enabled&&permission)GpsPolicy.fresh(raw,now) else null
- return GpsReading(fix,GpsPolicy.kmh(fix),if(fix!=null)"GPS attivo" else if(status=="GPS attivo")"Ricerca GPS…" else status)
+ val diagnostic=fix?.let{"Precisione stimata: ±"+kotlin.math.round(it.accuracy).toInt()+" m · età: "+((now-it.elapsedNanos)/1_000_000_000L)+" s"} ?: status
+ return GpsReading(fix,GpsPolicy.kmh(fix),if(fix!=null)"GPS attivo" else if(status=="GPS attivo")"Ricerca GPS…" else status,diagnostic)
 }

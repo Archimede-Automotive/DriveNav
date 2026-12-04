@@ -113,10 +113,10 @@ internal fun offlineStyle(archives:List<LocalMapArchive>,dark:Boolean):String {
  mapLayers.sortedBy{order[it.optString("type")] ?: 5}.forEach{layers.put(it)}
  val empty=obj("type" to "FeatureCollection","features" to JSONArray())
  sources.put("route-alternatives",obj("type" to "geojson","data" to empty))
- layer("route-alternatives","line",obj("line-color" to "#879BB0","line-width" to 4.5,"line-opacity" to 0.7),source="route-alternatives",layout=obj("line-join" to "round","line-cap" to "round"))
+ layer("route-alternatives","line",obj("line-color" to JSONArray().put("get").put("routeColor"),"line-width" to 4.5,"line-opacity" to 0.7),source="route-alternatives",layout=obj("line-join" to "round","line-cap" to "round"))
  sources.put("route-selected",obj("type" to "geojson","data" to empty))
  layer("route-outline","line",obj("line-color" to "#15345C","line-width" to 10.0),source="route-selected",layout=obj("line-join" to "round","line-cap" to "round"))
- layer("route-selected","line",obj("line-color" to "#4B9DFF","line-width" to 6.5),source="route-selected",layout=obj("line-join" to "round","line-cap" to "round"))
+ layer("route-selected","line",obj("line-color" to JSONArray().put("get").put("routeColor"),"line-width" to 6.5),source="route-selected",layout=obj("line-join" to "round","line-cap" to "round"))
  sources.put("gps-accuracy",obj("type" to "geojson","data" to empty))
  layer("gps-accuracy","fill",obj("fill-color" to "#3b91ef","fill-opacity" to 0.18),source="gps-accuracy")
  sources.put("gps",obj("type" to "geojson","data" to empty))

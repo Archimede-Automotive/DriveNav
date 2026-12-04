@@ -43,7 +43,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
   }
   return toll to (metres>=distance*0.95 && rows.isNotEmpty())
  }
- suspend fun calculate(tree:Uri,from:RoutePoint,to:RoutePoint,prefs:RoutePrefs):RouteBatch=suspendCancellableCoroutine{cont->
+ suspend fun calculate(tree:Uri,from:RoutePoint,to:RoutePoint,prefs:RoutePrefs,onUpdate:(RouteBatch)->Unit={},single:Boolean=false,shortOnly:Boolean=false):RouteBatch=suspendCancellableCoroutine{cont->
   val active=AtomicReference<RoutingEngine?>(null)
   cont.invokeOnCancellation{active.get()?.terminate()}
   executor.execute{
@@ -76,10 +76,15 @@ internal class DriveRouter(private val context:Context,private val store:Library
       candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time}),paid,complete,if(short)"distance" else "time"))
      }finally{active.compareAndSet(e,null)}
     }
-    run(false,prefs);run(true,prefs)
-    // No forced paid path. A free comparison is useful only if a natural winner uses a toll.
-    if(!prefs.toll&&candidates.any{it.paid})run(false,prefs.copy(toll=true))
-    val choices=RouteChoices.select(candidates,partial)
+    run(if(single)shortOnly else false,prefs)
+    if(!single){
+     if(cont.isActive&&candidates.isNotEmpty())onUpdate(RouteBatch(RouteChoices.select(candidates,true),partial=true))
+     run(true,prefs)
+     if(cont.isActive&&candidates.isNotEmpty())onUpdate(RouteBatch(RouteChoices.select(candidates,true),partial=true))
+     // Do not spend another 30s if the natural choices already include a verified free route.
+     if(!prefs.toll&&candidates.any{it.paid}&&candidates.none{!it.paid&&it.tagsComplete})run(false,prefs.copy(toll=true))
+    }
+    val choices=RouteChoices.select(candidates,partial||single)
     RouteBatch(choices,if(choices.isEmpty())"Nessun itinerario disponibile con questi filtri. Controlla copertura e preferenze." else null,partial)
    }catch(e:Exception){RouteBatch(emptyList(),if(e is IllegalStateException || e is IllegalArgumentException)e.message?.takeIf{it.startsWith("Installa")||it.startsWith("Segmento")||it.startsWith("Partenza")} ?: "Calcolo non riuscito. Controlla libreria e preferenze." else "Calcolo non riuscito. Controlla libreria e preferenze.")}
    catch(_:OutOfMemoryError){RouteBatch(emptyList(),"Memoria insufficiente per il calcolo")}

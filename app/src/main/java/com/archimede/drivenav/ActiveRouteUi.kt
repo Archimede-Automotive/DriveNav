@@ -23,7 +23,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  else CockpitColors(Color(0xFFF7FAFE),Color(0xFFCED9E6),Color(0xFF152438),Color(0xFF42556C),Color(0xFF135EA8),Color(0xFF805000))
 
 /** Replaced by a real maneuver card only when the routing engine exposes verified hints. */
-@Composable internal fun DrivingHeader(state:ProgressState,dark:Boolean){
+@Composable internal fun DrivingHeader(state:ProgressState,dark:Boolean,rerouting:Boolean=false){
  val c=cockpit(dark)
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth(),shadowElevation=3.dp){
   Row(Modifier.padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
@@ -31,8 +31,8 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
     Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=if(state==ProgressState.ON_ROUTE)c.accent else c.warning,modifier=Modifier.size(25.dp))
    }
    Column(Modifier.weight(1f)){
-    Text(when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca posizione";ProgressState.OFF_ROUTE->"Fuori percorso"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-    Text(when(state){ProgressState.ON_ROUTE->"Anteprima · svolte non attive";ProgressState.WAITING->"In attesa di GPS preciso";ProgressState.OFF_ROUTE->"Ricalcolo disponibile da fermo"},style=MaterialTheme.typography.bodySmall,color=c.secondary)
+    Text(if(rerouting)"Ricalcolo percorso…" else when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca posizione";ProgressState.OFF_ROUTE->"Fuori percorso"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+    Text(when(state){ProgressState.ON_ROUTE->"Anteprima · svolte non attive";ProgressState.WAITING->"In attesa di GPS preciso";ProgressState.OFF_ROUTE->"Ricerca automatica di un nuovo itinerario"},style=MaterialTheme.typography.bodySmall,color=c.secondary)
    }
   }
  }
@@ -45,16 +45,18 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  }
 }
 
-@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,onEnd:()->Unit,onRecalculate:()->Unit){
+@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,onEnd:()->Unit,onRecalculate:()->Unit){
  val c=cockpit(dark)
  val valid=state==ProgressState.ON_ROUTE&&progress!=null
  // Even with a stationary fix, the wall clock advances. Never subtract elapsed wall time
  // from the engine's remaining travel time. Invalid/off-route fixes hide all estimates.
  var clock by remember{mutableStateOf(LocalTime.now())}
  LaunchedEffect(Unit){while(true){clock=LocalTime.now();delay(1000)}}
- val eta=if(valid)clock.plusSeconds(progress!!.seconds.toLong()).format(DateTimeFormatter.ofPattern("HH:mm")) else "—"
- val time=if(valid)duration(progress!!.seconds) else "—"
- val km=if(valid)distance(progress!!.metres) else "—"
+ var lastValidClock by remember{mutableStateOf(clock)}
+ SideEffect{if(valid)lastValidClock=clock}
+ val eta=progress?.let{(if(valid)clock else lastValidClock).plusSeconds(it.seconds.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))} ?: "—"
+ val time=progress?.let{duration(it.seconds)} ?: "—"
+ val km=progress?.let{distance(it.metres)} ?: "—"
  Surface(color=c.panel,contentColor=c.text,shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),shadowElevation=8.dp,modifier=Modifier.fillMaxWidth()){
   Column{
    Box(Modifier.fillMaxWidth().height(3.dp).background(c.accent))
@@ -90,7 +92,9 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
      }
     }
    }
-   if(state==ProgressState.OFF_ROUTE)Button(onClick=onRecalculate,modifier=Modifier.padding(start=16.dp,end=16.dp,bottom=8.dp).fillMaxWidth().heightIn(min=48.dp)){Text("Ricalcola da fermo")}
+   if(!valid&&progress!=null)Text("Ultima stima valida · non aggiornata",color=c.warning,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.labelMedium)
+   if(rerouting)LinearProgressIndicator(Modifier.fillMaxWidth())
+   if(error!=null&&!rerouting&&state==ProgressState.OFF_ROUTE){Text(error,modifier=Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.bodySmall);TextButton(onClick=onRecalculate){Text("Riprova")}}
   }
  }
 }
@@ -102,8 +106,16 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
 }
 
 @Composable internal fun EndRouteDialog(destination:String,onContinue:()->Unit,onEnd:()->Unit){
- AlertDialog(onDismissRequest=onContinue,icon={Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,modifier=Modifier.size(32.dp))},title={Text("Terminare il percorso?")},
-  text={Text(if(destination.isBlank())"Tornerai alla mappa. Il GPS resterà attivo." else "Interrompere il percorso verso "+destination+"? Il GPS resterà attivo.")},
-  confirmButton={Button(onClick=onContinue,modifier=Modifier.heightIn(min=48.dp)){Text("Continua")}},
-  dismissButton={TextButton(onClick=onEnd,modifier=Modifier.heightIn(min=48.dp),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Termina")}})
+ var remaining by remember{mutableIntStateOf(5)}
+ val end by rememberUpdatedState(onEnd)
+ LaunchedEffect(Unit){repeat(5){delay(1000);remaining--};end()}
+ AlertDialog(onDismissRequest=onContinue,title={Text("Terminare il percorso?")},
+  text={Text("Termine automatico tra "+remaining+" s. Il GPS resta attivo.")},
+  confirmButton={
+   Box(contentAlignment=Alignment.Center){
+    CircularProgressIndicator(progress={remaining/5f},modifier=Modifier.size(58.dp),strokeWidth=3.dp,color=MaterialTheme.colorScheme.error)
+    TextButton(onClick=onEnd,modifier=Modifier.heightIn(min=48.dp),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Termina")}
+   }
+  },
+  dismissButton={TextButton(onClick=onContinue,modifier=Modifier.heightIn(min=48.dp)){Text("Annulla")}})
 }
