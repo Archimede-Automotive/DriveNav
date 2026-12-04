@@ -43,3 +43,5 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 
 ## 0.3.2 — ripristino parità guida baseline
 - Port MotionPolicy e test, rendering interpolato GNSS/camera, bearing validato, freccia direzionale, accuratezza, pin destinazione, autozoom, orientamento e 2D/3D. Fine percorso con conferma e ritorno mappa. Collaudo da passeggero o fermo; nessuna guida turn-by-turn fittizia. Audit sistematico baseline per funzioni offline mancanti prima di nuove feature.
+
+- [Checklist di parità obbligatoria](docs/baseline-parity.md): recupero delle funzionalità offline della baseline prima di nuove estensioni, con esiti CI e collaudo separati. Non dichiarare parità completa senza verifica.
