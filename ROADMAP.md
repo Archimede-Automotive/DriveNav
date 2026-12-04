@@ -38,3 +38,5 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 
 ## 0.3.0 — anteprima itinerari offline
 - Una scelta se ottimale, due se breve/veloce differiscono, terza solo utile e non forzata; BRouter su RD5 privati, filtri, confronto, promemoria. Tariffario e guida svolta per svolta pendenti. Collaudo geometria, tempi, accessi, toll/filtri, annullamento, memoria, GPS, sicurezza e libreria migrata prima di avanzare.
+
+- 0.3.1: filtri in bozza fino a Calcola, annullamento non cambia preferenze; token di generazione protegge calcoli annullati, percorso parziale non marcato Ottimale. Test utente 0.3.1, non 0.3.0 intermedia.

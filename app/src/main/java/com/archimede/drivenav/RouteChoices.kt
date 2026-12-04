@@ -3,12 +3,12 @@ internal data class RoutePrefs(val toll:Boolean=false,val motorway:Boolean=false
 internal data class RouteCandidate(val preview:RoutePreview,val paid:Boolean,val tagsComplete:Boolean,val origin:String)
 internal data class RouteChoice(val label:String,val route:RouteCandidate)
 internal object RouteChoices {
- fun select(candidates:List<RouteCandidate>):List<RouteChoice>{
+ fun select(candidates:List<RouteCandidate>,partial:Boolean=false):List<RouteChoice>{
   val valid=candidates.filter{it.preview.metres>0 && it.preview.seconds>0 && it.preview.points.size>=2}
   val fast=valid.minWithOrNull(compareBy<RouteCandidate>{it.preview.seconds}.thenBy{it.preview.metres})?:return emptyList()
   val short=valid.minWithOrNull(compareBy<RouteCandidate>{it.preview.metres}.thenBy{it.preview.seconds})?:return emptyList()
   fun same(a:RouteCandidate,b:RouteCandidate)=a.preview.points==b.preview.points
-  val out=mutableListOf(RouteChoice(if(same(fast,short))"Ottimale" else "Più veloce",fast))
+  val out=mutableListOf(RouteChoice(if(same(fast,short)){if(partial)"Percorso disponibile" else "Ottimale"} else "Più veloce",fast))
   if(!same(fast,short))out.add(RouteChoice("Più breve",short))
   // Only calculate/offer a toll-free comparison when a natural winner uses a tagged toll.
   if(out.any{it.route.paid}){

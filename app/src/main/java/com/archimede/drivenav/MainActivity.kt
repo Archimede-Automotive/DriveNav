@@ -62,6 +62,8 @@ class MainActivity:ComponentActivity(){
  var verifyJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
  var target by remember{mutableStateOf<CityResult?>(null)}
  var routePrefs by remember{mutableStateOf(store.routePrefs())}
+ var draftPrefs by remember{mutableStateOf(routePrefs)}
+ var routeGeneration by remember{mutableIntStateOf(0)}
  var reminder by remember{mutableStateOf(store.reminder())}
  var routes by remember{mutableStateOf<List<RouteChoice>>(emptyList())}
  var chosen by remember{mutableIntStateOf(0)}
@@ -89,7 +91,7 @@ class MainActivity:ComponentActivity(){
   gpsPermission=preciseGpsAllowed(context)
   if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
  }
- fun clearRoute(){routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false}
+ fun clearRoute(){routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false}
  fun calculateRoute(){
   val destination=target?:return
   val from=gps.fix
@@ -97,11 +99,13 @@ class MainActivity:ComponentActivity(){
   if(from==null){routeError="Tocca Localizzami e attendi una posizione GPS valida.";return}
   if(tree==null)return
   clearRoute();following=false;routeBusy=true
+  val generation=routeGeneration
+  val prefs=routePrefs
   routeJob=scope.launch{
    try{
-    val result=DriveRouter(context,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),routePrefs)
-    routes=result.choices;routeError=result.error;routePartial=result.partial
-   }finally{routeBusy=false}
+    val result=DriveRouter(context,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),prefs)
+    if(generation==routeGeneration){routes=result.choices;routeError=result.error;routePartial=result.partial}
+   }finally{if(generation==routeGeneration)routeBusy=false}
   }
  }
  fun startRoute(){departDialog=false;routeFollowing=true;following=true;recenter++}
@@ -147,7 +151,7 @@ class MainActivity:ComponentActivity(){
  BackHandler(screen!="map"){if(!importing)screen="map"}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
-  if(filterDialog)AlertDialog(onDismissRequest={filterDialog=false},title={Text("Preferenze itinerario")},text={RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it)}},confirmButton={Button(onClick={filterDialog=false;calculateRoute()}){Text("Calcola")}},dismissButton={TextButton(onClick={filterDialog=false}){Text("Chiudi")}})
+  if(filterDialog)AlertDialog(onDismissRequest={filterDialog=false},title={Text("Preferenze itinerario")},text={RoutePreferences(draftPrefs){draftPrefs=it}},confirmButton={Button(onClick={routePrefs=draftPrefs;store.setRoutePrefs(routePrefs);filterDialog=false;clearRoute();calculateRoute()}){Text("Calcola")}},dismissButton={TextButton(onClick={filterDialog=false}){Text("Chiudi")}})
   if(departDialog)DepartureReminder({departDialog=false},{startRoute()})
   Scaffold(contentWindowInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)){padding->
    val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
@@ -230,7 +234,7 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.0",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night 0.3.1",style=MaterialTheme.typography.titleMedium)
       Text("Anteprima offline con posizione e velocità GPS. Anteprima itinerari offline con confronto. Indirizzi, tariffari, svolte, rerouting e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
@@ -254,7 +258,7 @@ class MainActivity:ComponentActivity(){
        }
       }
       if(routes.isNotEmpty()&&!routeFollowing){
-       RouteChoicePanel(routes,chosen,{chosen=it},{if(reminder)departDialog=true else startRoute()},{filterDialog=true},{clearRoute()},routePartial,Modifier.fillMaxWidth().heightIn(max=300.dp))
+       RouteChoicePanel(routes,chosen,{chosen=it},{if(reminder)departDialog=true else startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,Modifier.fillMaxWidth().heightIn(max=300.dp))
       }else if(routeFollowing){
        val p=routes.getOrNull(chosen)?.route?.preview
        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){
