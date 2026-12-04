@@ -31,6 +31,8 @@ internal class LibraryStore(context: Context) {
  fun setRoutePrefs(p:RoutePrefs){prefs.edit().putBoolean("avoidToll",p.toll).putBoolean("avoidMotorway",p.motorway).putBoolean("avoidFerry",p.ferry).putBoolean("avoidUnpaved",p.unpaved).apply()}
  fun reminder()=prefs.getBoolean("departureReminder",true)
  fun setReminder(value:Boolean){prefs.edit().putBoolean("departureReminder",value).apply()}
+ fun gpsEnabled(default:Boolean)=prefs.getBoolean("gpsEnabled",default)
+ fun setGpsEnabled(value:Boolean){prefs.edit().putBoolean("gpsEnabled",value).apply()}
  fun headingUp()=prefs.getBoolean("headingUp",true)
  fun setHeadingUp(value:Boolean){prefs.edit().putBoolean("headingUp",value).apply()}
  fun autoZoom()=prefs.getBoolean("autoZoom",true)

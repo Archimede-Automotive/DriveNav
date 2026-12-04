@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={}) {
+@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={},progress:RouteProgress?=null) {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var attempt by remember(tree){mutableIntStateOf(0)}
@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
  Column(modifier){
  if(failure!=null)Text(failure.code,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(16.dp))
  else if(h==null)CircularProgressIndicator()
- else key(h,dark){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective){nativeFailed=true}}
+ else key(h,dark){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective,progress){nativeFailed=true}}
  if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
   Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
   Button(enabled=!copying,onClick={
@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
  copyMessage?.let{Text(it)}
  }
 }
-@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,onFailure:()->Unit){
+@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,progress:RouteProgress?,onFailure:()->Unit){
  val context=LocalContext.current
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  val cameraCallback by rememberUpdatedState(onCamera)
@@ -150,13 +150,14 @@ import kotlinx.coroutines.launch
   }}
   onDispose{disposed=true;lifecycle.removeObserver(observer);stop();view.onDestroy()}
  }
- LaunchedEffect(style,routes,chosenRoute,routeFollowing){
+ LaunchedEffect(style,routes,chosenRoute,routeFollowing,progress){
   fun geo(list:List<RoutePreview>):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
    list.forEach{route->put(JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","LineString").put("coordinates",JSONArray().apply{route.points.forEach{p->put(JSONArray().put(p.lon).put(p.lat))}})))}
   }).toString()
   val chosen=routes.getOrNull(chosenRoute)
   style?.getSourceAs<GeoJsonSource>("route-alternatives")?.setGeoJson(geo(if(routeFollowing)emptyList() else routes.filterIndexed{i,_->i!=chosenRoute}))
-  style?.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(geo(listOfNotNull(chosen)))
+  val remaining=if(routeFollowing)chosen?.let{it.copy(points=it.remainingPoints(progress))} else chosen
+  style?.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(geo(listOfNotNull(remaining).filter{it.points.size>=2}))
   val end=chosen?.points?.lastOrNull()
   style?.getSourceAs<GeoJsonSource>("route-destination")?.setGeoJson(if(end!=null)pointGeoJson(end.lat,end.lon) else "{\"type\":\"FeatureCollection\",\"features\":[]}")
  }

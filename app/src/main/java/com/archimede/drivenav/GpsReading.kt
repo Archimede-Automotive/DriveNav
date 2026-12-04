@@ -38,10 +38,10 @@ internal data class GpsReading(val fix:GpsFix?,val kmh:Int?,val status:String)
    override fun onLocationChanged(location:Location){
     if(!resumed || !preciseGpsAllowed(context))return
     now=SystemClock.elapsedRealtimeNanos()
-    raw=GpsFix(location.latitude,location.longitude,if(location.hasAccuracy())location.accuracy else Float.NaN,
+    val candidate=GpsFix(location.latitude,location.longitude,if(location.hasAccuracy())location.accuracy else Float.NaN,
      location.speed.takeIf{location.hasSpeed()},location.speedAccuracyMetersPerSecond.takeIf{location.hasSpeedAccuracy()},location.elapsedRealtimeNanos,
      location.bearing.takeIf{location.hasBearing()},location.bearingAccuracyDegrees.takeIf{location.hasBearingAccuracy()})
-    status="GPS attivo"
+    if(GpsPolicy.accept(raw,candidate,now)){raw=candidate;status="GPS attivo"}
    }
    override fun onProviderEnabled(provider:String){if(resumed)status="Ricerca GPS…"}
    override fun onProviderDisabled(provider:String){raw=null;status="GPS del dispositivo disattivato"}
@@ -61,7 +61,9 @@ internal data class GpsReading(val fix:GpsFix?,val kmh:Int?,val status:String)
    resumed=true
    try{
     status=if(manager.isProviderEnabled(LocationManager.GPS_PROVIDER))"Ricerca GPS…" else "GPS del dispositivo disattivato"
-    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,1000L,0f,listener,Looper.getMainLooper());listening=true
+    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,500L,0f,listener,Looper.getMainLooper());listening=true
+    // Warm start only with a recent real GNSS fix. Never use a stored stale position.
+    manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let{listener.onLocationChanged(it)}
    }catch(_:Exception){stop();status="GPS non disponibile"}
   }
   val observer=LifecycleEventObserver{_,event->when(event){

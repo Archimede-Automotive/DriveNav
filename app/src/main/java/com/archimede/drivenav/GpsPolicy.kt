@@ -9,6 +9,13 @@ internal object GpsPolicy {
    it.accuracy.isFinite() && it.accuracy in 0.1f..100f &&
    it.elapsedNanos>0 && nowNanos>=it.elapsedNanos && nowNanos-it.elapsedNanos<=10_000_000_000L
  }
+ fun accept(previous:GpsFix?,candidate:GpsFix,nowNanos:Long):Boolean{
+  if(fresh(candidate,nowNanos)==null)return false
+  if(previous!=null&&candidate.elapsedNanos<=previous.elapsedNanos)return false
+  val current=fresh(previous,nowNanos)
+  if(current!=null&&nowNanos-current.elapsedNanos<3_000_000_000L&&candidate.accuracy>maxOf(35f,current.accuracy*3))return false
+  return true
+ }
  fun kmh(fix:GpsFix?):Int?{
   val speed=fix?.speed ?: return null
   val accuracy=fix.speedAccuracy

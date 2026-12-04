@@ -73,7 +73,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
       if(route.any{!it.valid()}){partial=true;return}
       val (paid,complete)=tags(t.aggregateMessages(),t.distance)
       if(p.toll&&paid){partial=true;return}
-      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds),paid,complete,if(short)"distance" else "time"))
+      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time}),paid,complete,if(short)"distance" else "time"))
      }finally{active.compareAndSet(e,null)}
     }
     run(false,prefs);run(true,prefs)

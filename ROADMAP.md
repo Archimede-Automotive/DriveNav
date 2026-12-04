@@ -45,3 +45,6 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 - Port MotionPolicy e test, rendering interpolato GNSS/camera, bearing validato, freccia direzionale, accuratezza, pin destinazione, autozoom, orientamento e 2D/3D. Fine percorso con conferma e ritorno mappa. Collaudo da passeggero o fermo; nessuna guida turn-by-turn fittizia. Audit sistematico baseline per funzioni offline mancanti prima di nuove feature.
 
 - [Checklist di parità obbligatoria](docs/baseline-parity.md): recupero delle funzionalità offline della baseline prima di nuove estensioni, con esiti CI e collaudo separati. Non dichiarare parità completa senza verifica.
+
+## 0.3.3 — continuità GPS e avanzamento
+- GPS in mappa e ricerca, avvio automatico dopo consenso, attesa fix e calcolo automatico dopo selezione, ripresa follow dopo esplorazione; progresso percorso conservativo, linea residua, distanza/tempo/ETA aggiornati. Fuori percorso o fix insufficiente: stime indisponibili, ricalcolo manuale da fermo. Rerouting automatico, guida svolte e tariffario restano aperti. Test su tracce simulate e dispositivo prima di altre funzionalità.

@@ -23,3 +23,5 @@ Fonte immutata: baseline DriveHome 0.4.14.2.6. Questo audit distingue codice rec
 - Priorità: collaudare ripristino movimento e fine percorso 0.3.2; poi recuperare ricerca dettagliata, preferiti, tema solare e gli altri elementi offline.
 - Test GPS e camera in movimento solo da passeggero o con simulazione; nessuna guida turn-by-turn fittizia. Prova svolte, rotatorie, arresto, direzione indisponibile, gesture, ricentratura, zoom, 2D/3D e fine percorso. Non conservare localizzazione personale nei documenti.
 - Non cancellare libreria o dati utente, mantenere firma permanente, non modificare DriveHome.
+
+- 0.3.3: GPS mantenuto in ricerca, acquisizione automatica e ripresa follow; nuovo avanzamento su geometria BRouter, tempi cumulativi e linea residua. Non dichiarare parità completa o navigazione turn-by-turn prima dei test. Verifica no regressioni motion/2D/3D/filtri/promemoria.
