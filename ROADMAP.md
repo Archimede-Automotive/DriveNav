@@ -21,3 +21,6 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 - Home map-first; libreria, diagnostica e temi nelle impostazioni. Ricerca dedicata con risultati visibili sopra IME, azione Cerca da tastiera, chiusura tastiera al submit/selezione, lista indipendente, stato vuoto/errore/attesa e ritorno mappa centrata.
 - Priorità accessibilità: touch target minimo 48dp (preferire 56dp automotive), contrasto, testo scalabile, navigazione comprensibile, portrait/landscape, ridurre passaggi e distrazioni. Test iterativi reali prima di estendere funzionalità; interazione complessa da fermo. Nessun controllo fittizio per funzioni non attive.
 - Test 0.2.1: rendering da copia privata e dedup Mirandola riusciti; difetto IME e accesso diretto senza copia ancora aperti. Prossimo incremento UX previa autorizzazione, mantenere dati e firma.
+
+## 0.2.2 — esperienza navigatore
+- Home mappa, ricerca città dedicata e reattiva, risultati sopra IME, selezione e centratura, controlli zoom, impostazioni separate. Collaudo reale prima di proseguire; nessun nuovo permesso. Accesso diretto senza copia resta aperto.

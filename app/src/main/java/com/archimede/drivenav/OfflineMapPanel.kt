@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import org.maplibre.android.camera.CameraPosition
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -23,7 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier) {
+@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={}) {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var attempt by remember(tree){mutableIntStateOf(0)}
@@ -47,9 +49,10 @@ import kotlinx.coroutines.launch
  }
  val failure=error
  val h=handle
- if(failure!=null)Text(failure.code,color=MaterialTheme.colorScheme.error)
+ Column(modifier){
+ if(failure!=null)Text(failure.code,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(16.dp))
  else if(h==null)CircularProgressIndicator()
- else key(h,dark){MapSurface(h,dark,target,modifier){nativeFailed=true}}
+ else key(h,dark){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera){nativeFailed=true}}
  if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
   Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
   Button(enabled=!copying,onClick={
@@ -66,10 +69,12 @@ import kotlinx.coroutines.launch
  }
  if(copying){LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth());TextButton(onClick={copyJob?.cancel()}){Text("Annulla copia")}}
  copyMessage?.let{Text(it)}
+ }
 }
-@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,onFailure:()->Unit){
+@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,onFailure:()->Unit){
  val context=LocalContext.current
  val lifecycle=LocalLifecycleOwner.current.lifecycle
+ val cameraCallback by rememberUpdatedState(onCamera)
  var map by remember{mutableStateOf<MapLibreMap?>(null)}
  var ready by remember{mutableStateOf(false)}
  var failed by remember{mutableStateOf(false)}
@@ -94,15 +99,21 @@ import kotlinx.coroutines.launch
   view.addOnDidFailLoadingMapListener{if(!disposed){failed=true;onFailure()}}
   view.getMapAsync{m->if(!disposed){
    map=m
-   m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(handle.header.centerLat,handle.header.centerLon),handle.header.centerZoom.toDouble()))
+   if(initialCamera!=null)m.moveCamera(CameraUpdateFactory.newCameraPosition(initialCamera))
+   else m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(handle.header.centerLat,handle.header.centerLon),handle.header.centerZoom.toDouble()))
+   m.addOnCameraIdleListener{cameraCallback(m.cameraPosition)}
    m.setStyle(Style.Builder().fromJson(offlineStyle(listOf(handle.archive),dark))){if(!disposed)ready=true}
   }}
   onDispose{disposed=true;lifecycle.removeObserver(observer);stop();view.onDestroy()}
  }
- LaunchedEffect(map,ready,target){if(ready && target!=null)map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(target.lat,target.lon),12.0))}
+ LaunchedEffect(map,ready,target){if(ready && target!=null && initialCamera==null)map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(target.lat,target.lon),12.0))}
  Column(modifier){
-  Box(Modifier.fillMaxWidth().height(440.dp)){
+  Box(Modifier.fillMaxWidth().weight(1f)){
    AndroidView(factory={view},modifier=Modifier.fillMaxSize())
+   Column(Modifier.align(Alignment.TopEnd).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+    Button(onClick={map?.let{it.animateCamera(CameraUpdateFactory.zoomIn())}},enabled=ready,modifier=Modifier.size(56.dp),contentPadding=PaddingValues(0.dp)){Text("+",style=MaterialTheme.typography.headlineSmall)}
+    Button(onClick={map?.let{it.animateCamera(CameraUpdateFactory.zoomOut())}},enabled=ready,modifier=Modifier.size(56.dp),contentPadding=PaddingValues(0.dp)){Text("−",style=MaterialTheme.typography.headlineSmall)}
+   }
   }
   if(failed)Text("Errore di rendering: verifica compatibilità del file e del provider.",color=MaterialTheme.colorScheme.error)
   else if(!ready)Text("Caricamento mappa locale…")

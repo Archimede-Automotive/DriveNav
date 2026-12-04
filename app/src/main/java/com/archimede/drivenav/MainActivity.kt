@@ -2,23 +2,38 @@ package com.archimede.drivenav
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
-import androidx.compose.ui.platform.LocalContext
+import org.maplibre.android.camera.CameraPosition
 
 class MainActivity:ComponentActivity(){
  override fun onCreate(savedInstanceState:Bundle?){
@@ -36,102 +51,184 @@ class MainActivity:ComponentActivity(){
  var busy by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf<String?>(null)}
  var theme by remember{mutableStateOf(store.theme())}
- val context=LocalContext.current
- val scope=rememberCoroutineScope()
- var showMap by remember{mutableStateOf(false)}
+ var screen by rememberSaveable{mutableStateOf("map")}
  var verifyText by remember{mutableStateOf<String?>(null)}
  var verifyProgress by remember{mutableFloatStateOf(0f)}
  var verifying by remember{mutableStateOf(false)}
  var verifyJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
- var query by remember{mutableStateOf("")}
- var results by remember{mutableStateOf<List<CityResult>>(emptyList())}
  var target by remember{mutableStateOf<CityResult?>(null)}
- var searchBusy by remember{mutableStateOf(false)}
- var searchError by remember{mutableStateOf<String?>(null)}
- LaunchedEffect(uri,revision){verifyText=null;showMap=false;target=null;results=emptyList()}
+ var camera by remember{mutableStateOf<CameraPosition?>(null)}
+ val scope=rememberCoroutineScope()
  val dark=when(theme){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){ selected ->
   if(selected!=null){
-   runCatching{store.select(selected)}.onSuccess{uri=selected;revision++;error=null}.onFailure{error="Accesso persistente non disponibile. Riprova con una cartella locale."}
+   runCatching{store.select(selected)}.onSuccess{uri=selected;revision++;error=null;target=null;camera=null}.onFailure{error="Accesso persistente non disponibile. Riprova con una cartella locale."}
   }
  }
  LaunchedEffect(uri,revision){
-  status=null
+  status=null;verifyText=null;target=null;camera=null
   val selected=uri
   if(selected!=null){
    busy=true
    try { status=withContext(Dispatchers.IO){store.scan(selected)} } finally {busy=false}
   }
  }
- val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30))
+ val selected=uri
+ val connected=selected!=null && status!=null && status?.error==null
+ BackHandler(screen!="map"){screen="map"}
+ val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
-  Scaffold(topBar={TopAppBar(title={Text("DriveNav • Sport Edition")})}){padding->
-   Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-    Text("FIESTA NIGHT  /  0.2.1",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-    val selected=uri
-    if(selected!=null && status?.error==null && status!=null){
-     Button(onClick={showMap=!showMap},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(showMap)"Chiudi mappa" else "Apri mappa offline")}
-     if(showMap){
-      OfflineMapPanel(store,selected,dark,target)
-      OutlinedTextField(value=query,onValueChange={query=it},label={Text("Città o comune")},singleLine=true,modifier=Modifier.fillMaxWidth())
-      Button(enabled=query.trim().length>=2&&!searchBusy,onClick={
-       scope.launch {
-        searchBusy=true;searchError=null;results=emptyList()
-        try{results=withContext(Dispatchers.IO){CityCatalog(context,store,selected).search(query)};if(results.isEmpty())searchError="Nessuna località trovata"}
-        catch(e:CancellationException){throw e}catch(_:Exception){searchError="Catalogo non leggibile o non compatibile"}finally{searchBusy=false}
+  Scaffold(contentWindowInsets=WindowInsets.safeDrawing){padding->
+   val body=Modifier.fillMaxSize().padding(padding)
+   when(screen){
+    "search"->if(selected!=null && connected){
+     SearchScreen(store,selected,body,{screen="map"}){item->target=item;camera=null;screen="map"}
+    }else{
+     Column(body.padding(16.dp)){Text("Libreria non disponibile");Button(onClick={screen="settings"}){Text("Impostazioni")}}
+    }
+    "settings"->Column(body){
+     TopAppBar(title={Text("Impostazioni")},navigationIcon={TextButton(onClick={screen="map"},modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
+     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+      Text("Libreria cartografica",style=MaterialTheme.typography.titleLarge)
+      Card(Modifier.fillMaxWidth()){
+       Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        Text(status?.label ?: if(uri==null)"Nessuna cartella selezionata" else "Lettura cartella…",style=MaterialTheme.typography.titleMedium)
+        Text(uri?.let{store.readablePath(it)} ?: "Collega la cartella DriveNav estratta sul dispositivo.")
+        if(connected)Text("Collegata · Accesso in lettura")
+        Button(onClick={picker.launch(uri)},enabled=!verifying,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(uri==null)"Collega cartella" else "Cambia cartella")}
+        OutlinedButton(onClick={revision++},enabled=uri!=null&&!busy&&!verifying,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Aggiorna libreria")}
        }
-      },modifier=Modifier.fillMaxWidth()){Text(if(searchBusy)"Ricerca…" else "Cerca città")}
-      searchError?.let{Text(it)}
-      results.forEach{item->TextButton(onClick={target=item;results=emptyList()},modifier=Modifier.fillMaxWidth()){Text(CityDedup.label(item,results))}}
-     }
-    }
-    Text("Libreria cartografica",style=MaterialTheme.typography.headlineSmall)
-    Card(Modifier.fillMaxWidth()){
-     Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-      Text(status?.label ?: if(uri==null)"Nessuna cartella selezionata" else "Lettura cartella…")
-      Text(uri?.let{store.readablePath(it)} ?: "Scegli la cartella DriveNav, non la radice Download.")
-      if(status?.error==null && status!=null)Text("Collegata · Accesso in lettura")
-      Button(onClick={picker.launch(uri)},enabled=!verifying&&!searchBusy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Seleziona cartella")}
-      OutlinedButton(onClick={revision++},enabled=uri!=null&&!busy&&!verifying&&!searchBusy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Aggiorna libreria")}
-     }
-    }
-    if(selected!=null && status?.error==null && status!=null){
-     OutlinedButton(enabled=!verifying,onClick={
-      verifying=true;verifyProgress=0f;verifyText="Verifica manifest…"
-      verifyJob=scope.launch{
-       try{
-        val verifier=DataVerifier(store,selected)
-        val entries=withContext(Dispatchers.IO){verifier.entries()}
-        var done=0L;val total=entries.sumOf{it.bytes}
-        entries.forEachIndexed{i,e->
-         verifyText="Verifica "+(i+1)+"/"+entries.size+" · "+e.name
-         withContext(Dispatchers.IO){verifier.check(e){n->verifyProgress=((done+n).toDouble()/total).toFloat().coerceIn(0f,1f)}}
-         done+=e.bytes
-        }
-        verifyText="Checksum coerenti con il manifest: "+entries.size+" file"
-       }catch(e:CancellationException){verifyText="Verifica annullata";throw e}
-        catch(_:Exception){verifyText="Verifica non riuscita: dati mancanti o checksum diversi"}
-       finally{verifying=false}
       }
-     },modifier=Modifier.fillMaxWidth()){Text("Verifica integrità dati")}
-     if(verifying){LinearProgressIndicator(progress={verifyProgress},modifier=Modifier.fillMaxWidth());TextButton(onClick={verifyJob?.cancel()}){Text("Annulla verifica")}}
-     verifyText?.let{Text(it)}
+      if(connected && selected!=null){
+       OutlinedButton(enabled=!verifying,onClick={
+        verifying=true;verifyProgress=0f;verifyText="Verifica manifest…"
+        verifyJob=scope.launch{
+         try{
+          val verifier=DataVerifier(store,selected)
+          val entries=withContext(Dispatchers.IO){verifier.entries()}
+          var done=0L;val total=entries.sumOf{it.bytes}
+          entries.forEachIndexed{i,e->
+           verifyText="Verifica "+(i+1)+"/"+entries.size+" · "+e.name
+           withContext(Dispatchers.IO){verifier.check(e){n->verifyProgress=((done+n).toDouble()/total).toFloat().coerceIn(0f,1f)}}
+           done+=e.bytes
+          }
+          verifyText="Checksum coerenti con il manifest: "+entries.size+" file"
+         }catch(e:CancellationException){verifyText="Verifica annullata";throw e}
+          catch(_:Exception){verifyText="Verifica non riuscita: dati mancanti o checksum diversi"}
+         finally{verifying=false}
+        }
+       },modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Verifica integrità dati")}
+       if(verifying){LinearProgressIndicator(progress={verifyProgress},modifier=Modifier.fillMaxWidth());TextButton(onClick={verifyJob?.cancel()}){Text("Annulla verifica")}}
+       verifyText?.let{Text(it)}
+      }
+      if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+      error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+      status?.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+      val labels=mapOf("maps" to "Mappe offline","routing" to "Segmenti RD5","cities" to "Catalogo città","search" to "Indirizzi e attività","voices" to "Voci (riservato)","metadata" to "Metadati")
+      LibraryPolicy.folders.forEach{folder->
+       val info=status?.folders?.firstOrNull{it.name==folder}
+       ListItem(headlineContent={Text(labels[folder] ?: folder)},supportingContent={Text(when{info==null->"Da configurare";folder=="voices"->"Supporto futuro";!info.present->"Cartella non rilevata";else->"${info.files} file candidati"+if(info.limited)" · scansione limitata" else ""})})
+      }
+      Text("Conteggi per nome ed estensione. Il checksum confronta il manifest locale, non prova autenticità o copertura.",style=MaterialTheme.typography.bodySmall)
+      HorizontalDivider()
+      Text("Aspetto",style=MaterialTheme.typography.titleLarge)
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+       listOf("light" to "Chiaro","dark" to "Scuro","auto" to "Auto").forEach{(key,label)->FilterChip(selected=theme==key,onClick={theme=key;store.setTheme(key)},label={Text(label)},modifier=Modifier.heightIn(min=48.dp))}
+      }
+      Text("DriveNav · Fiesta Night 0.2.2",style=MaterialTheme.typography.titleMedium)
+      Text("Anteprima offline. GPS, indirizzi, itinerari e guida vocale non ancora attivi. Nessun accesso generale alla memoria né rete. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
+     }
     }
-    if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-    status?.error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-    val labels=mapOf("maps" to "Mappe offline","routing" to "Segmenti RD5","cities" to "Catalogo città","search" to "Indirizzi e attività","voices" to "Voci (riservato)","metadata" to "Metadati")
-    LibraryPolicy.folders.forEach { folder ->
-     val info=status?.folders?.firstOrNull{it.name==folder}
-     ListItem(headlineContent={Text(labels[folder] ?: folder)},supportingContent={Text(when{info==null->"Da configurare";!info.present->"Cartella non rilevata";folder=="voices"->"Cartella presente · supporto futuro";else->"${info.files} file candidati"+if(info.limited)" · scansione limitata" else ""})})
-     HorizontalDivider()
+    else->Column(body){
+     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+      Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).heightIn(min=56.dp).clickable(enabled=connected){screen="search"}){
+       Column(Modifier.padding(horizontal=16.dp,vertical=9.dp)){
+        Text("Dove vuoi andare?",style=MaterialTheme.typography.titleMedium)
+        Text("Cerca città o comune",style=MaterialTheme.typography.bodySmall)
+       }
+      }
+      OutlinedButton(onClick={screen="settings"},modifier=Modifier.heightIn(min=56.dp)){Text("Impostazioni")}
+     }
+     if(connected && selected!=null){
+      key(selected,revision){
+       OfflineMapPanel(store,selected,dark,target,Modifier.weight(1f).fillMaxWidth(),camera,{camera=it})
+      }
+      target?.let{item->
+       Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
+        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+         Column(Modifier.weight(1f)){
+          Text(item.name,style=MaterialTheme.typography.titleLarge)
+          Text(item.context,style=MaterialTheme.typography.bodyMedium)
+         }
+         TextButton(onClick={target=null},modifier=Modifier.heightIn(min=48.dp)){Text("Chiudi")}
+        }
+       }
+      }
+     }else{
+      Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+       if(busy)CircularProgressIndicator() else {
+        Text("La tua mappa offline",style=MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp));Text("Collega la libreria cartografica DriveNav per esplorare la mappa.")
+        Spacer(Modifier.height(16.dp));Button(onClick={screen="settings"},modifier=Modifier.heightIn(min=56.dp)){Text("Configura libreria")}
+       }
+      }
+     }
     }
-    Text("Conteggi per nome ed estensione. La verifica SHA-256 confronta il manifest locale: non prova autenticità o copertura.",style=MaterialTheme.typography.bodySmall)
-    Text("Tema",style=MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-     listOf("light" to "Chiaro","dark" to "Scuro","auto" to "Auto").forEach{(key,label)->FilterChip(selected=theme==key,onClick={theme=key;store.setTheme(key)},label={Text(label)})}
-    }
-    Text("Versione di collaudo mappa e città. GPS, indirizzi dettagliati, routing e voce non ancora attivi. Nessuna rete né accesso generale alla memoria.",style=MaterialTheme.typography.bodyMedium)
+   }
+  }
+ }
+}
+
+@OptIn(ExperimentalMaterial3Api::class,androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable private fun SearchScreen(store:LibraryStore,tree:android.net.Uri,modifier:Modifier,onBack:()->Unit,onSelect:(CityResult)->Unit){
+ val context=LocalContext.current
+ val keyboard=LocalSoftwareKeyboardController.current
+ val focus=LocalFocusManager.current
+ val requester=remember{FocusRequester()}
+ var query by rememberSaveable{mutableStateOf("")}
+ var results by remember{mutableStateOf<List<CityResult>>(emptyList())}
+ var busy by remember{mutableStateOf(false)}
+ var error by remember{mutableStateOf<String?>(null)}
+ var submitted by remember{mutableIntStateOf(0)}
+ val q=query.trim()
+ fun submit(){keyboard?.hide();focus.clearFocus();submitted++}
+ LaunchedEffect(Unit){requester.requestFocus()}
+ LaunchedEffect(tree,q,submitted){
+  results=emptyList();error=null;busy=false
+  if(q.length<2)return@LaunchedEffect
+  busy=true
+  try{
+   delay(250)
+   val found=withContext(Dispatchers.IO){CityCatalog(context,store,tree).search(q)}
+   results=found
+   if(found.isEmpty())error="Nessuna località trovata"
+  }catch(e:CancellationException){throw e}
+   catch(_:Exception){error="Catalogo non disponibile. Controlla la libreria nelle impostazioni."}
+  finally{busy=false}
+ }
+ Column(modifier.imePadding()){
+  Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+   TextButton(onClick={keyboard?.hide();focus.clearFocus();onBack()},modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}
+   OutlinedTextField(value=query,onValueChange={query=it;results=emptyList();error=null},singleLine=true,
+    placeholder={Text("Città o comune")},modifier=Modifier.weight(1f).focusRequester(requester),
+    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={submit()}),
+    trailingIcon={if(query.isNotEmpty())TextButton(onClick={query="";requester.requestFocus()},modifier=Modifier.size(48.dp)){Text("×")}})
+  }
+  Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+   Text("Città e comuni · Offline",style=MaterialTheme.typography.labelLarge,modifier=Modifier.weight(1f))
+   TextButton(onClick={submit()},enabled=q.length>=2,modifier=Modifier.heightIn(min=48.dp)){Text("Cerca")}
+  }
+  if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+  LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)){
+   if(q.length<2)item{Text("Digita almeno due caratteri per trovare una località.",modifier=Modifier.padding(16.dp))}
+   if(!busy && error!=null)item{Text(error.orEmpty(),modifier=Modifier.padding(16.dp))}
+   items(results,key={it.id}){item->
+    ListItem(modifier=Modifier.fillMaxWidth().heightIn(min=64.dp).clickable{
+      keyboard?.hide();focus.clearFocus();onSelect(item)
+     },headlineContent={Text(item.name,style=MaterialTheme.typography.titleMedium)},
+     supportingContent={Text(if(results.count{it.name==item.name&&it.context==item.context}>1)CityDedup.label(item,results).removePrefix(item.name+" · ") else item.context)},
+     trailingContent={Text("›",style=MaterialTheme.typography.headlineSmall)})
+    HorizontalDivider()
    }
   }
  }
