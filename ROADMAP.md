@@ -24,3 +24,5 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 
 ## 0.2.2 — esperienza navigatore
 - Home mappa, ricerca città dedicata e reattiva, risultati sopra IME, selezione e centratura, controlli zoom, impostazioni separate. Collaudo reale prima di proseguire; nessun nuovo permesso. Accesso diretto senza copia resta aperto.
+
+- 0.2.3: revisione preventiva centratura al caricamento mappa, consumo inset di sistema e IME senza doppia sottrazione, una sola azione Cerca tramite tastiera (ricerca automatica), semantica zoom. 0.2.2 intermedia non destinata al test utente.

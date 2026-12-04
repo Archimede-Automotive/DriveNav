@@ -78,8 +78,8 @@ class MainActivity:ComponentActivity(){
  BackHandler(screen!="map"){screen="map"}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
-  Scaffold(contentWindowInsets=WindowInsets.safeDrawing){padding->
-   val body=Modifier.fillMaxSize().padding(padding)
+  Scaffold(contentWindowInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)){padding->
+   val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
    when(screen){
     "search"->if(selected!=null && connected){
      SearchScreen(store,selected,body,{screen="map"}){item->target=item;camera=null;screen="map"}
@@ -135,7 +135,7 @@ class MainActivity:ComponentActivity(){
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
        listOf("light" to "Chiaro","dark" to "Scuro","auto" to "Auto").forEach{(key,label)->FilterChip(selected=theme==key,onClick={theme=key;store.setTheme(key)},label={Text(label)},modifier=Modifier.heightIn(min=48.dp))}
       }
-      Text("DriveNav · Fiesta Night 0.2.2",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night 0.2.3",style=MaterialTheme.typography.titleMedium)
       Text("Anteprima offline. GPS, indirizzi, itinerari e guida vocale non ancora attivi. Nessun accesso generale alla memoria né rete. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
@@ -214,10 +214,7 @@ class MainActivity:ComponentActivity(){
     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={submit()}),
     trailingIcon={if(query.isNotEmpty())TextButton(onClick={query="";requester.requestFocus()},modifier=Modifier.size(48.dp)){Text("×")}})
   }
-  Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
-   Text("Città e comuni · Offline",style=MaterialTheme.typography.labelLarge,modifier=Modifier.weight(1f))
-   TextButton(onClick={submit()},enabled=q.length>=2,modifier=Modifier.heightIn(min=48.dp)){Text("Cerca")}
-  }
+  Text("Città e comuni · Offline",style=MaterialTheme.typography.labelLarge,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))
   if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
   LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)){
    if(q.length<2)item{Text("Digita almeno due caratteri per trovare una località.",modifier=Modifier.padding(16.dp))}
