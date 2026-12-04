@@ -4,6 +4,8 @@ Navigatore offline Android di Archimede Projects.
 
 ## Download
 
+Versione 0.2.0 in compilazione: [Android CI](https://github.com/archimede-projects/DriveNav/actions/runs/47320193784). Non ancora confermata come pubblicata. Prevede mappa PMTiles offline e ricerca città, verifica manifest locale e percorso SAF. La 0.1.0 resta disponibile fino a verifica della nuova release. Nessun dataset nell'APK.
+
 - [Scarica DriveNav 0.1.0 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/download/v0.1.0/DriveNav-0.1.0-test.apk)
 - [Template vuoto DriveNav (ZIP)](https://github.com/archimede-projects/DriveNav/releases/download/v0.1.0/DriveNav-data-template.zip)
 - [Tutte le release](https://github.com/archimede-projects/DriveNav/releases)
