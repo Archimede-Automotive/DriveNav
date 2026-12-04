@@ -164,14 +164,14 @@ import kotlinx.coroutines.launch
   val end=chosen?.points?.lastOrNull()
   style?.getSourceAs<GeoJsonSource>("route-destination")?.setGeoJson(if(end!=null)pointGeoJson(end.lat,end.lon) else "{\"type\":\"FeatureCollection\",\"features\":[]}")
  }
- LaunchedEffect(map,ready,routes,chosenRoute,routeFollowing){
+ LaunchedEffect(map,ready,routes,routeFollowing,viewportHeight){
   val chosen=routes.getOrNull(chosenRoute)
-  if(ready&&!routeFollowing&&chosen!=null && chosen.points.size>=2){
-   val p=chosen.points
+  if(ready&&!routeFollowing&&chosen!=null && chosen.points.size>=2 && viewportHeight>0){
+   val p=routes.flatMap{it.points}
    map?.let{m->m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).padding(0.0,0.0,0.0,0.0).build()))}
    if(p.maxOf{it.lat}-p.minOf{it.lat}>0.00001 && p.maxOf{it.lon}-p.minOf{it.lon}>0.00001 && p.maxOf{it.lon}-p.minOf{it.lon}<180){
     val bounds=LatLngBounds.Builder().includes(p.map{LatLng(it.lat,it.lon)}).build()
-    map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds,70))
+    runCatching{map?.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds,(viewportHeight/8).coerceIn(16,70)))}
    }else map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.first().lat,p.first().lon),13.0))
   }
  }

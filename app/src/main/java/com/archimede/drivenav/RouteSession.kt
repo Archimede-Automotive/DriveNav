@@ -15,6 +15,9 @@ internal class RouteSession:ViewModel(){
  val routePartial=mutableStateOf(false)
  val routeJob=mutableStateOf<Job?>(null)
  val routeFollowing=mutableStateOf(false)
+ val routeProgress=mutableStateOf<RouteProgress?>(null)
+ val progressState=mutableStateOf(ProgressState.WAITING)
+ var trackedPreview:RoutePreview?=null
  var libraryKey:String?=null
  override fun onCleared(){routeJob.value?.cancel();super.onCleared()}
 }

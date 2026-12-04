@@ -112,9 +112,9 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  AlertDialog(onDismissRequest=onContinue,title={Text("Terminare il percorso?")},
   text={Text("Termine automatico tra "+remaining+" s. Il GPS resta attivo.")},
   confirmButton={
-   Box(contentAlignment=Alignment.Center){
-    CircularProgressIndicator(progress={remaining/5f},modifier=Modifier.size(58.dp),strokeWidth=3.dp,color=MaterialTheme.colorScheme.error)
-    TextButton(onClick=onEnd,modifier=Modifier.heightIn(min=48.dp),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Termina")}
+   Box(Modifier.size(84.dp),contentAlignment=Alignment.Center){
+    CircularProgressIndicator(progress={remaining/5f},modifier=Modifier.fillMaxSize(),strokeWidth=3.dp,color=MaterialTheme.colorScheme.error)
+    TextButton(onClick=onEnd,modifier=Modifier.heightIn(min=48.dp),contentPadding=PaddingValues(0.dp),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Termina")}
    }
   },
   dismissButton={TextButton(onClick=onContinue,modifier=Modifier.heightIn(min=48.dp)){Text("Annulla")}})

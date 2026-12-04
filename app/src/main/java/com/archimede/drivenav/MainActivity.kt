@@ -99,13 +99,14 @@ class MainActivity:ComponentActivity(){
   if(gpsPermission){gpsEnabled=true;store.setGpsEnabled(true);if(!pendingRoute){following=true;recenter++}}
   else{gpsEnabled=false;store.setGpsEnabled(false);pendingRoute=false;routeError="Posizione precisa non autorizzata."}
  }
- val gps=rememberGps(gpsEnabled && (screen=="map"||screen=="search"),gpsPermission)
+ val gps=rememberGps(gpsEnabled,gpsPermission)
  val activePreview=if(routeFollowing)routes.getOrNull(chosen)?.route?.preview else null
- var routeProgress by remember(activePreview){mutableStateOf<RouteProgress?>(null)}
- var progressState by remember(activePreview){mutableStateOf(ProgressState.WAITING)}
+ var routeProgress by session.routeProgress
+ var progressState by session.progressState
  val tracker=remember(activePreview){activePreview?.let{RouteProgressTracker(it)}}
  var deviation by remember(activePreview){mutableStateOf(DeviationEvidence())}
  LaunchedEffect(tracker,gps.fix,screen){
+  if(session.trackedPreview!==activePreview){session.trackedPreview=activePreview;routeProgress=null;progressState=ProgressState.WAITING}
   val t=tracker?:return@LaunchedEffect
   val fix=gps.fix
   if(screen!="map"||fix==null||fix.accuracy>35f){deviation=DeviationEvidence();progressState=ProgressState.WAITING;return@LaunchedEffect}
@@ -123,7 +124,7 @@ class MainActivity:ComponentActivity(){
   gpsPermission=preciseGpsAllowed(context)
   if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
  }
- fun clearRoute(){pendingRoute=false;endDialog=false;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false}
+ fun clearRoute(){pendingRoute=false;endDialog=false;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false;routeProgress=null;progressState=ProgressState.WAITING;session.trackedPreview=null}
  fun calculateRoute(){
   val destination=target?:return
   val from=gps.fix
@@ -169,7 +170,7 @@ class MainActivity:ComponentActivity(){
    try{
     val result=DriveRouter(context.applicationContext,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),prefs,single=true,shortOnly=previous?.origin=="distance")
     if(generation==routeGeneration && routeFollowing){
-     if(result.choices.isNotEmpty()){routes=listOf(result.choices.first());chosen=0;routePartial=result.partial;routeError=null}
+     if(result.choices.isNotEmpty()){routeProgress=null;progressState=ProgressState.WAITING;routes=listOf(result.choices.first());chosen=0;routePartial=result.partial;routeError=null}
      else routeError="Ricalcolo non riuscito · nuovo tentativo automatico"
     }
    }finally{if(generation==routeGeneration)routeBusy=false}
@@ -300,7 +301,7 @@ class MainActivity:ComponentActivity(){
       ListItem(headlineContent={Text("Zoom automatico")},supportingContent={Text("Si adatta alla velocità di marcia")},trailingContent={Switch(checked=autoZoom,onCheckedChange={autoZoom=it;store.setAutoZoom(it)})})
       ListItem(headlineContent={Text("Pulsanti zoom")},supportingContent={Text("Facoltativi per accessibilità; puoi usare due dita sulla mappa.")},trailingContent={Switch(checked=zoomButtons,onCheckedChange={zoomButtons=it;store.setZoomButtons(it)})})
       ListItem(headlineContent={Text("Prospettiva 3D")},trailingContent={Switch(checked=perspective,onCheckedChange={perspective=it;store.setPerspective(it)})})
-      ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("Durante mappa e ricerca in primo piano. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
+      ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("Durante l’uso in primo piano, anche nelle impostazioni. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
       Text(gps.diagnostic,style=MaterialTheme.typography.bodyMedium)
       Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti stradali non sono ancora disponibili; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
@@ -311,7 +312,7 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.5",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night 0.3.6",style=MaterialTheme.typography.titleMedium)
       Text("Anteprima offline con posizione e velocità GPS. Anteprima itinerari offline con confronto. Indirizzi, tariffari, svolte, rerouting e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
@@ -338,7 +339,7 @@ class MainActivity:ComponentActivity(){
        }
       }
       if(routes.isNotEmpty()&&!routeFollowing){
-       RouteChoicePanel(routes,chosen,{chosen=it},{startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,routeBusy,Modifier.fillMaxWidth().heightIn(max=320.dp))
+       RouteChoicePanel(routes,chosen,{chosen=it},{startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,routeBusy,Modifier.fillMaxWidth().weight(if(routes.size>=3)1f else 0.85f))
       }else if(routeFollowing){
        ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,{endDialog=true},{reroute()})
       }else target?.let{item->
