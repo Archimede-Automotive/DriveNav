@@ -10,7 +10,6 @@ import java.util.Locale
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal data class CityResult(val name:String,val context:String,val lat:Double,val lon:Double)
 internal class CityCatalog(private val context:Context,private val store:LibraryStore,private val tree:Uri){
  // Only the small catalog is staged in private cache; PMTiles and RD5 remain external.
  suspend fun search(query:String):List<CityResult> {
@@ -41,12 +40,12 @@ internal class CityCatalog(private val context:Context,private val store:Library
   val expression=n.split(" ").filter{it.isNotBlank()}.take(8).joinToString(" "){it+"*"}
   return SQLiteDatabase.openDatabase(target.path,null,SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS).use{db->
    db.rawQuery("""
-    SELECT p.name,p.context,p.lat,p.lon FROM alias_search s JOIN alias a ON a.id=s.docid JOIN place p ON p.id=a.place_id
+    SELECT p.name,p.context,p.lat,p.lon,p.kind,p.admin_key,p.id FROM alias_search s JOIN alias a ON a.id=s.docid JOIN place p ON p.id=a.place_id
     WHERE alias_search MATCH ? GROUP BY p.id
-    ORDER BY MIN(CASE WHEN a.normalized=? THEN 0 WHEN substr(a.normalized,1,length(?))=? THEN 1 ELSE 2 END),p.priority,p.population DESC,p.name,p.id LIMIT 30
+    ORDER BY MIN(CASE WHEN a.normalized=? THEN 0 WHEN substr(a.normalized,1,length(?))=? THEN 1 ELSE 2 END),p.priority,p.population DESC,p.name,p.id LIMIT 60
    """.trimIndent(),arrayOf(expression,n,n,n)).use{c->buildList{
-    while(c.moveToNext()){val lat=c.getDouble(2);val lon=c.getDouble(3);if(lat in 35.0..48.0 && lon in 6.0..19.0)add(CityResult(c.getString(0),c.getString(1),lat,lon))}
+    while(c.moveToNext()){val lat=c.getDouble(2);val lon=c.getDouble(3);if(lat in 35.0..48.0 && lon in 6.0..19.0)add(CityResult(c.getString(0),c.getString(1),lat,lon,c.getString(4),c.getString(5),c.getLong(6)))}
    }}
-  }
+  }.let{CityDedup.distinct(it).take(30)}
  }
 }

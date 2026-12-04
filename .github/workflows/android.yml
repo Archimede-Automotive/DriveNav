@@ -84,4 +84,4 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed offline map and city-search test. External library required; GPS, detailed search and routing inactive." --prerelease
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed map access diagnostic and city deduplication test. External library required; optional private map copy, no new permissions. GPS and routing inactive." --prerelease

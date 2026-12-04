@@ -17,9 +17,14 @@ internal data class PmtilesHeader(val minZoom:Int,val maxZoom:Int,val centerZoom
    RandomAccessFile(file,"r").use{r->val magic=ByteArray(7);r.readFully(magic);String(magic,Charsets.US_ASCII)=="PMTiles"}
   }.getOrDefault(false)
   fun read(file:File):PmtilesHeader=RandomAccessFile(file,"r").use{r->
-   val size=r.length()
+   read(r.length()){offset,bytes->r.seek(offset);r.readFully(bytes)}
+  }
+  fun read(size:Long,readAt:(Long,ByteArray)->Unit):PmtilesHeader {
+   return parse(size,readAt)
+  }
+  private fun parse(size:Long,readAt:(Long,ByteArray)->Unit):PmtilesHeader {
    require(size>=HEADER)
-   val data=ByteArray(HEADER);r.readFully(data)
+   val data=ByteArray(HEADER);readAt(0L,data)
    require(String(data,0,7,Charsets.US_ASCII)=="PMTiles" && data[7].toInt()==3)
    val b=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
    fun u(offset:Int)=data[offset].toInt() and 255
@@ -39,7 +44,7 @@ internal data class PmtilesHeader(val minZoom:Int,val maxZoom:Int,val centerZoom
    require(min in 0..20 && max in min..20 && center in min..max)
    val lon=b.getInt(119)/1e7;val lat=b.getInt(123)/1e7
    require(lon in -180.0..180.0 && lat in -85.051129..85.051129)
-   val raw=ByteArray(meta.second.toInt());r.seek(meta.first);r.readFully(raw)
+   val raw=ByteArray(meta.second.toInt());readAt(meta.first,raw)
    val input=if(compression==2)GZIPInputStream(ByteArrayInputStream(raw)) else ByteArrayInputStream(raw)
    val json=input.use{
     val out=ByteArrayOutputStream();val buf=ByteArray(8192)
@@ -47,7 +52,7 @@ internal data class PmtilesHeader(val minZoom:Int,val maxZoom:Int,val centerZoom
     out.toString("UTF-8")
    }
    val bounds=MapBounds.checked(b.getInt(102)/1e7,b.getInt(106)/1e7,b.getInt(110)/1e7,b.getInt(114)/1e7)
-   PmtilesHeader(min,max,center,lon,lat,json,bounds)
+   return PmtilesHeader(min,max,center,lon,lat,json,bounds)
   }
  }
 }

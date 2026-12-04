@@ -1,7 +1,6 @@
 package com.archimede.drivenav
 
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,50 +18,56 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
-import org.json.JSONObject
+import kotlinx.coroutines.launch
 
-internal class MapHandle(val fd:ParcelFileDescriptor,val header:PmtilesHeader,val archive:LocalMapArchive):java.io.Closeable {
- override fun close(){fd.close()}
- companion object {
-  fun open(store:LibraryStore,tree:Uri):MapHandle {
-   val fd=store.resolver.openFileDescriptor(store.document(tree,"maps","italy.pmtiles"),"r") ?: error("Map unavailable")
-   try {
-    require(fd.statSize>=127)
-    val path="/proc/self/fd/"+fd.fd
-    val h=PmtilesHeader.read(File(path))
-    val layers=JSONObject(h.metadata).getJSONArray("vector_layers")
-    require(layers.length() in 1..128)
-    val names=(0 until layers.length()).map{layers.getJSONObject(it).getString("id")}.toSet()
-    require("streets" in names && "place_labels" in names)
-    val info=MapInfo(MapPosition(h.centerZoom,0,0),h.minZoom,h.maxZoom,"© OpenStreetMap contributors",layers=names,bytes=fd.statSize,bounds=h.bounds)
-    return MapHandle(fd,h,LocalMapArchive("italy",path,info))
-   } catch(e:Exception){fd.close();throw e}
-  }
- }
-}
 @Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier) {
- var handle by remember(tree){mutableStateOf<MapHandle?>(null)}
- var error by remember(tree){mutableStateOf(false)}
- LaunchedEffect(tree){
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var attempt by remember(tree){mutableIntStateOf(0)}
+ var handle by remember(tree,attempt){mutableStateOf<MapHandle?>(null)}
+ var error by remember(tree,attempt){mutableStateOf<MapAccessError?>(null)}
+ var nativeFailed by remember(tree,attempt){mutableStateOf(false)}
+ var copying by remember(tree){mutableStateOf(false)}
+ var progress by remember(tree){mutableFloatStateOf(0f)}
+ var copyMessage by remember(tree){mutableStateOf<String?>(null)}
+ var copyJob by remember(tree){mutableStateOf<kotlinx.coroutines.Job?>(null)}
+ LaunchedEffect(tree,attempt){
   var owned:MapHandle?=null
   try {
-   withContext(Dispatchers.IO){owned=MapHandle.open(store,tree)}
+   withContext(Dispatchers.IO){owned=MapHandle.open(context,store,tree)}
    handle=owned
    kotlinx.coroutines.awaitCancellation()
   } catch(e:CancellationException){throw e}
-    catch(_:Exception){error=true}
+    catch(e:MapAccessError){error=e}
+    catch(_:Exception){error=MapAccessError("M09 · Accesso locale non riuscito",true)}
   finally {owned?.close()}
  }
- if(error){Text("Mappa non accessibile come file locale. Verifica cartella e provider Android.");return}
+ val failure=error
  val h=handle
- if(h==null){CircularProgressIndicator();return}
- key(h,dark){MapSurface(h,dark,target,modifier)}
+ if(failure!=null)Text(failure.code,color=MaterialTheme.colorScheme.error)
+ else if(h==null)CircularProgressIndicator()
+ else key(h,dark){MapSurface(h,dark,target,modifier){nativeFailed=true}}
+ if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
+  Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
+  Button(enabled=!copying,onClick={
+   copying=true;progress=0f;copyMessage=null
+   copyJob=scope.launch{
+    try{
+     withContext(Dispatchers.IO){MapHandle.prepareCopy(context,store,tree){progress=it}}
+     copyMessage="Copia locale verificata";attempt++
+    }catch(e:CancellationException){copyMessage="Copia annullata";throw e}
+     catch(_:Exception){copyMessage="Copia non riuscita: controlla spazio libero e integrità"}
+    finally{copying=false}
+   }
+  },modifier=Modifier.fillMaxWidth()){Text("Prepara copia locale (facoltativo)")}
+ }
+ if(copying){LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth());TextButton(onClick={copyJob?.cancel()}){Text("Annulla copia")}}
+ copyMessage?.let{Text(it)}
 }
-@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier){
+@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,onFailure:()->Unit){
  val context=LocalContext.current
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  var map by remember{mutableStateOf<MapLibreMap?>(null)}
@@ -86,7 +91,7 @@ internal class MapHandle(val fd:ParcelFileDescriptor,val header:PmtilesHeader,va
   lifecycle.addObserver(observer)
   if(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))start()
   if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))resume()
-  view.addOnDidFailLoadingMapListener{if(!disposed)failed=true}
+  view.addOnDidFailLoadingMapListener{if(!disposed){failed=true;onFailure()}}
   view.getMapAsync{m->if(!disposed){
    map=m
    m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(handle.header.centerLat,handle.header.centerLon),handle.header.centerZoom.toDouble()))
@@ -101,6 +106,6 @@ internal class MapHandle(val fd:ParcelFileDescriptor,val header:PmtilesHeader,va
   }
   if(failed)Text("Errore di rendering: verifica compatibilità del file e del provider.",color=MaterialTheme.colorScheme.error)
   else if(!ready)Text("Caricamento mappa locale…")
-  Text("© OpenStreetMap contributors · Mappa offline",style=MaterialTheme.typography.bodySmall)
+  Text(handle.mode+" · © OpenStreetMap contributors",style=MaterialTheme.typography.bodySmall)
  }
 }

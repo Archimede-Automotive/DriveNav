@@ -67,7 +67,7 @@ class MainActivity:ComponentActivity(){
  MaterialTheme(colorScheme=colors){
   Scaffold(topBar={TopAppBar(title={Text("DriveNav • Sport Edition")})}){padding->
    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-    Text("FIESTA NIGHT  /  0.2.0",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+    Text("FIESTA NIGHT  /  0.2.1",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
     val selected=uri
     if(selected!=null && status?.error==null && status!=null){
      Button(onClick={showMap=!showMap},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(showMap)"Chiudi mappa" else "Apri mappa offline")}
@@ -82,7 +82,7 @@ class MainActivity:ComponentActivity(){
        }
       },modifier=Modifier.fillMaxWidth()){Text(if(searchBusy)"Ricerca…" else "Cerca città")}
       searchError?.let{Text(it)}
-      results.forEach{item->TextButton(onClick={target=item;results=emptyList()},modifier=Modifier.fillMaxWidth()){Text(item.name+" · "+item.context)}}
+      results.forEach{item->TextButton(onClick={target=item;results=emptyList()},modifier=Modifier.fillMaxWidth()){Text(CityDedup.label(item,results))}}
      }
     }
     Text("Libreria cartografica",style=MaterialTheme.typography.headlineSmall)
