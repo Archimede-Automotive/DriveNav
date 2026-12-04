@@ -16,3 +16,8 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 
 ## 0.2.1 — correzione dopo test 0.2.0
 - Lettura posizionale SAF, diagnostica M01–M09, verifica percorso nativo, copia privata facoltativa della sola mappa se accesso diretto impossibile. Rimozione duplicati amministrativi conservativa. Nessuna nuova autorizzazione. Collaudo mappa e ricerca prima di avanzare.
+
+## Requisiti UX trasversali — User-Centered Design
+- Home map-first; libreria, diagnostica e temi nelle impostazioni. Ricerca dedicata con risultati visibili sopra IME, azione Cerca da tastiera, chiusura tastiera al submit/selezione, lista indipendente, stato vuoto/errore/attesa e ritorno mappa centrata.
+- Priorità accessibilità: touch target minimo 48dp (preferire 56dp automotive), contrasto, testo scalabile, navigazione comprensibile, portrait/landscape, ridurre passaggi e distrazioni. Test iterativi reali prima di estendere funzionalità; interazione complessa da fermo. Nessun controllo fittizio per funzioni non attive.
+- Test 0.2.1: rendering da copia privata e dedup Mirandola riusciti; difetto IME e accesso diretto senza copia ancora aperti. Prossimo incremento UX previa autorizzazione, mantenere dati e firma.
