@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.system.Os
-import android.system.OsConstants
 import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
@@ -59,13 +58,12 @@ internal class MapHandle(val fd:ParcelFileDescriptor?,val header:PmtilesHeader,v
     val stat=Os.fstat(fd.fileDescriptor)
     val path=listOfNotNull(proc,actual).firstOrNull{candidate->
      runCatching{
-      val other=Os.open(candidate,OsConstants.O_RDONLY or OsConstants.O_CLOEXEC,0)
-      try {
-       val s=Os.fstat(other)
+      ParcelFileDescriptor.open(File(candidate),ParcelFileDescriptor.MODE_READ_ONLY).use{other->
+       val s=Os.fstat(other.fileDescriptor)
        require(s.st_dev==stat.st_dev && s.st_ino==stat.st_ino && s.st_size==e.bytes)
        val bytes=ByteArray(8)
-       require(Os.pread(other,bytes,0,8,0L)==8 && String(bytes,0,7,Charsets.US_ASCII)=="PMTiles" && bytes[7].toInt()==3)
-      }finally{Os.close(other)}
+       require(Os.pread(other.fileDescriptor,bytes,0,8,0L)==8 && String(bytes,0,7,Charsets.US_ASCII)=="PMTiles" && bytes[7].toInt()==3)
+      }
       RandomAccessFile(candidate,"r").use{r->require(r.length()==e.bytes);require(r.read()==80)}
       true
      }.getOrDefault(false)
