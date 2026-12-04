@@ -40,7 +40,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     concurrency: drivenav-release
     permissions:
@@ -65,7 +65,7 @@ jobs:
           : "${KEYSTORE_B64:?Missing permanent keystore}"
           : "${STORE_PASSWORD:?Missing store password}"
           : "${KEY_PASSWORD:?Missing key password}"
-          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$EXPECTED_CERT" == "fbdf6057fdf2f55bab8a8664bf565e2354168b7be6285c09512dc6b60c4adcc2" ]]
           umask 077
           trap 'rm -f "$RUNNER_TEMP/drivenav.p12"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/drivenav.p12"
@@ -81,5 +81,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; never overwrite"; exit 1; fi
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
           gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" DriveNav-data-template.zip --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed library foundation test. SAF selection and filename discovery only; navigation and GPS inactive." --prerelease
