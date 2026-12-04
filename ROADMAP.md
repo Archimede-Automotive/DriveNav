@@ -29,3 +29,6 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 
 ## 0.2.4 — libreria locale gestita e mappa pulita
 - Importazione libreria esistente o ZIP completo via selettore Android, riutilizzo mappa verificata, snapshot privato attivato solo dopo verifica, migrazione senza cancellazione della sorgente. Test offline e backup prima di liberare spazio. Logo e footer tecnico rimossi, attribuzione OSM temporanea e licenze nelle impostazioni. Test su dispositivo prima di avanzare.
+
+## 0.2.5 — strumenti guida
+- Posizione GNSS foreground on-demand, follow, orientamento nord, tachimetro GPS verificato con valori non disponibili espliciti, icona impostazioni. Limiti reali richiedono dataset stradale e map matching direzionale; non implementare valori inventati. Prossimi incrementi: ricerca civici/POI, BRouter itinerario offline, ETA, svolte, rerouting, voce e limiti verificati. Collaudo 0.2.5 prima di aggiunte.

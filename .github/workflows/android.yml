@@ -34,7 +34,9 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/permissions.txt"
           cat "$RUNNER_TEMP/permissions.txt"
-          if grep -E 'uses-permission:.*(INTERNET|LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
+          if grep -E 'uses-permission:.*(INTERNET|ACCESS_BACKGROUND_LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
+          for permission in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do grep -F "android.permission.$permission" "$RUNNER_TEMP/permissions.txt"; done
+          if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.ACCESS_(FINE|COARSE)_LOCATION"; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: drivenav-internal
@@ -84,4 +86,4 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed managed offline library import and clean map UI test. No new permissions; GPS and routing inactive." --prerelease
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed foreground GPS, speedometer and navigation controls test. Precise location requested only on demand; no background location, Internet or routing." --prerelease

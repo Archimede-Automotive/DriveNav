@@ -1,6 +1,10 @@
 package com.archimede.drivenav
 
 import android.os.Bundle
+import android.Manifest
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -60,6 +64,20 @@ class MainActivity:ComponentActivity(){
  var camera by remember{mutableStateOf<CameraPosition?>(null)}
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
+ var gpsEnabled by rememberSaveable{mutableStateOf(false)}
+ var gpsPermission by remember{mutableStateOf(preciseGpsAllowed(context))}
+ var following by rememberSaveable{mutableStateOf(false)}
+ var recenter by remember{mutableIntStateOf(0)}
+ val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->
+  gpsPermission=result[Manifest.permission.ACCESS_FINE_LOCATION]==true || preciseGpsAllowed(context)
+  if(gpsPermission){gpsEnabled=true;following=true;recenter++}
+ }
+ val gps=rememberGps(gpsEnabled && screen=="map",gpsPermission)
+ fun locate(){
+  target=null;gpsEnabled=true;following=true;recenter++
+  gpsPermission=preciseGpsAllowed(context)
+  if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
+ }
  var importing by remember{mutableStateOf(false)}
  var importProgress by remember{mutableFloatStateOf(0f)}
  var importMessage by remember{mutableStateOf<String?>(null)}
@@ -106,7 +124,7 @@ class MainActivity:ComponentActivity(){
    val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
    when(screen){
     "search"->if(selected!=null && connected){
-     SearchScreen(store,selected,body,{screen="map"}){item->target=item;camera=null;screen="map"}
+     SearchScreen(store,selected,body,{screen="map"}){item->target=item;following=false;camera=null;screen="map"}
     }else{
      Column(body.padding(16.dp)){Text("Libreria non disponibile");Button(onClick={screen="settings"}){Text("Impostazioni")}}
     }
@@ -168,6 +186,10 @@ class MainActivity:ComponentActivity(){
       }
       Text("Conteggi per nome ed estensione. Il checksum confronta il manifest locale, non prova autenticità o copertura.",style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
+      Text("Posizione e guida",style=MaterialTheme.typography.titleLarge)
+      ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("Solo mentre la mappa è visibile. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;following=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
+      Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti stradali non sono ancora disponibili; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
+      HorizontalDivider()
       Text("Aspetto",style=MaterialTheme.typography.titleLarge)
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
        listOf("light" to "Chiaro","dark" to "Scuro","auto" to "Auto").forEach{(key,label)->FilterChip(selected=theme==key,onClick={theme=key;store.setTheme(key)},label={Text(label)},modifier=Modifier.heightIn(min=48.dp))}
@@ -175,8 +197,8 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.2.4",style=MaterialTheme.typography.titleMedium)
-      Text("Anteprima offline. GPS, indirizzi, itinerari e guida vocale non ancora attivi. Nessun accesso generale alla memoria né rete. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
+      Text("DriveNav · Fiesta Night 0.2.5",style=MaterialTheme.typography.titleMedium)
+      Text("Anteprima offline con posizione e velocità GPS. Indirizzi, limiti stradali, itinerari e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
     else->Column(body){
@@ -187,13 +209,13 @@ class MainActivity:ComponentActivity(){
         Text("Cerca città o comune",style=MaterialTheme.typography.bodySmall)
        }
       }
-      OutlinedButton(onClick={screen="settings"},modifier=Modifier.heightIn(min=56.dp)){Text("Impostazioni")}
+      FilledTonalIconButton(onClick={screen="settings"},modifier=Modifier.size(56.dp)){Icon(painterResource(R.drawable.ic_nav_settings),contentDescription="Impostazioni",modifier=Modifier.size(26.dp))}
      }
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it})
-        if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false})
+        if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
         }
        }
