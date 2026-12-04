@@ -5,9 +5,15 @@ Navigatore offline Android di Archimede Projects.
 ## Download
 
 - [Scarica DriveNav 0.1.0 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/download/v0.1.0/DriveNav-0.1.0-test.apk)
-- **[Scarica la cartella cartografica DriveNav (ZIP)](https://github.com/archimede-projects/DriveNav/releases/download/v0.1.0/DriveNav-data-template.zip)**
+- [Template vuoto DriveNav (ZIP)](https://github.com/archimede-projects/DriveNav/releases/download/v0.1.0/DriveNav-data-template.zip)
 - [Tutte le release](https://github.com/archimede-projects/DriveNav/releases)
 - [Guida italiana ai dati cartografici](data-template/DriveNav/README.md)
+
+## Libreria Italia già popolata (download consigliato)
+
+La [generazione della libreria dati Italia](https://github.com/archimede-projects/DriveNav/actions/runs/47306287174) è stata avviata. **Non è ancora verificata come pubblicata.** Dopo il successo, gli archivi dati appariranno nelle [Releases di DriveNav](https://github.com/archimede-projects/DriveNav/releases) con titolo "DriveNav Italia — libreria cartografica". Scaricare tutti gli ZIP di quella release ed estrarli nella medesima directory, senza creare cartelle DriveNav duplicate. Non servono download manuali dai fornitori. Il template vuoto resta solo un'alternativa.
+
+Contenuto previsto: mappa PMTiles Italia, nove segmenti RD5, catalogo GeoNames IT.zip e SQLite, indice nuovo Nord Italia con sorgente testuale, metadati e licenze. Voci non disponibili. Il database Nord rigenerato non è il precedente pacchetto v2 autenticato e non è ancora autorizzato per l'uso da Android. La 0.1.0 riconosce i file ma non naviga.
 
 ## Collegare la cartella
 
