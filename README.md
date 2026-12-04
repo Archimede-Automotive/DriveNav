@@ -4,7 +4,7 @@ Navigatore offline Android di Archimede Projects.
 
 ## Download
 
-Versione 0.3.1 in compilazione: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Anteprima itinerari BRouter, filtri, confronto e promemoria fari/cinture; richiede libreria privata gestita e GPS recente. Tariffario e guida svolta per svolta non ancora disponibili.
+Versione 0.3.2 in compilazione: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Ripristino fluidità GPS, freccia orientata, heading-up, autozoom, 2D/3D e fine percorso dalla baseline. Anteprima itinerari, senza guida svolta per svolta.
 
 - [Scarica DriveNav 0.2.1 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/tag/v0.2.1) (mappa con copia locale e dedup verificati)
 - [Scarica DriveNav 0.2.0 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/download/v0.2.0/DriveNav-0.2.0-test.apk) (mappa non riuscita nel test dispositivo)

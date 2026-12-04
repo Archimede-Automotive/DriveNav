@@ -74,6 +74,10 @@ class MainActivity:ComponentActivity(){
  var filterDialog by remember{mutableStateOf(false)}
  var departDialog by remember{mutableStateOf(false)}
  var routeFollowing by remember{mutableStateOf(false)}
+ var endDialog by remember{mutableStateOf(false)}
+ var headingUp by remember{mutableStateOf(store.headingUp())}
+ var autoZoom by remember{mutableStateOf(store.autoZoom())}
+ var perspective by remember{mutableStateOf(store.perspective())}
  var camera by remember{mutableStateOf<CameraPosition?>(null)}
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
@@ -91,7 +95,7 @@ class MainActivity:ComponentActivity(){
   gpsPermission=preciseGpsAllowed(context)
   if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
  }
- fun clearRoute(){routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false}
+ fun clearRoute(){endDialog=false;departDialog=false;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false}
  fun calculateRoute(){
   val destination=target?:return
   val from=gps.fix
@@ -109,6 +113,7 @@ class MainActivity:ComponentActivity(){
   }
  }
  fun startRoute(){departDialog=false;routeFollowing=true;following=true;recenter++}
+ fun endRoute(){clearRoute();target=null;following=gpsEnabled;recenter++}
  var importing by remember{mutableStateOf(false)}
  var importProgress by remember{mutableFloatStateOf(0f)}
  var importMessage by remember{mutableStateOf<String?>(null)}
@@ -148,11 +153,12 @@ class MainActivity:ComponentActivity(){
  }
  val selected=uri
  val connected=selected!=null && status!=null && status?.error==null
- BackHandler(screen!="map"){if(!importing)screen="map"}
+ BackHandler(screen!="map"||routeFollowing){if(!importing){if(screen!="map")screen="map" else endDialog=true}}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
   if(filterDialog)AlertDialog(onDismissRequest={filterDialog=false},title={Text("Preferenze itinerario")},text={RoutePreferences(draftPrefs){draftPrefs=it}},confirmButton={Button(onClick={routePrefs=draftPrefs;store.setRoutePrefs(routePrefs);filterDialog=false;clearRoute();calculateRoute()}){Text("Calcola")}},dismissButton={TextButton(onClick={filterDialog=false}){Text("Chiudi")}})
   if(departDialog)DepartureReminder({departDialog=false},{startRoute()})
+  if(endDialog)EndRouteDialog(target?.name.orEmpty(),{endDialog=false},{endRoute()})
   Scaffold(contentWindowInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)){padding->
    val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
    when(screen){
@@ -224,6 +230,9 @@ class MainActivity:ComponentActivity(){
       ListItem(headlineContent={Text("Promemoria fari e cintura")},trailingContent={Switch(checked=reminder,onCheckedChange={reminder=it;store.setReminder(it)})})
       HorizontalDivider()
       Text("Posizione e guida",style=MaterialTheme.typography.titleLarge)
+      ListItem(headlineContent={Text("Orientamento nel senso di marcia")},trailingContent={Switch(checked=headingUp,onCheckedChange={headingUp=it;store.setHeadingUp(it)})})
+      ListItem(headlineContent={Text("Zoom automatico")},supportingContent={Text("Si adatta alla velocità di marcia")},trailingContent={Switch(checked=autoZoom,onCheckedChange={autoZoom=it;store.setAutoZoom(it)})})
+      ListItem(headlineContent={Text("Prospettiva 3D")},trailingContent={Switch(checked=perspective,onCheckedChange={perspective=it;store.setPerspective(it)})})
       ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("Solo mentre la mappa è visibile. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;following=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
       Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti stradali non sono ancora disponibili; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
@@ -234,7 +243,7 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.1",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night 0.3.2",style=MaterialTheme.typography.titleMedium)
       Text("Anteprima offline con posizione e velocità GPS. Anteprima itinerari offline con confronto. Indirizzi, tariffari, svolte, rerouting e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
@@ -251,7 +260,7 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing)
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)})
         if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
         }
@@ -260,11 +269,7 @@ class MainActivity:ComponentActivity(){
       if(routes.isNotEmpty()&&!routeFollowing){
        RouteChoicePanel(routes,chosen,{chosen=it},{if(reminder)departDialog=true else startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,Modifier.fillMaxWidth().heightIn(max=300.dp))
       }else if(routeFollowing){
-       val p=routes.getOrNull(chosen)?.route?.preview
-       Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){
-        Column(Modifier.weight(1f)){Text(target?.name.orEmpty(),style=MaterialTheme.typography.titleMedium);Text(if(p!=null)distance(p.metres)+" · "+duration(p.seconds)+" iniziali" else "Percorso");Text("Segui la mappa · svolte non attive",style=MaterialTheme.typography.bodySmall)}
-        TextButton(onClick={clearRoute();following=false}){Text("Termina")}
-       }
+       ActiveRoutePanel(target?.name.orEmpty(),routes.getOrNull(chosen)?.route?.preview,{endDialog=true})
       }else target?.let{item->
        Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){

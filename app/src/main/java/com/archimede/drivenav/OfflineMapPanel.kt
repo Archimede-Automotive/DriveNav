@@ -1,6 +1,11 @@
 package com.archimede.drivenav
 
 import android.net.Uri
+import android.location.Location
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.expressions.Expression
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,7 +41,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false) {
+@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={}) {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var attempt by remember(tree){mutableIntStateOf(0)}
@@ -63,7 +68,7 @@ import kotlinx.coroutines.launch
  Column(modifier){
  if(failure!=null)Text(failure.code,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(16.dp))
  else if(h==null)CircularProgressIndicator()
- else key(h,dark){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,routes,chosenRoute,routeFollowing){nativeFailed=true}}
+ else key(h,dark){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective){nativeFailed=true}}
  if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
   Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
   Button(enabled=!copying,onClick={
@@ -82,7 +87,7 @@ import kotlinx.coroutines.launch
  copyMessage?.let{Text(it)}
  }
 }
-@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,onFailure:()->Unit){
+@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,onFailure:()->Unit){
  val context=LocalContext.current
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  val cameraCallback by rememberUpdatedState(onCamera)
@@ -90,6 +95,14 @@ import kotlinx.coroutines.launch
  var style by remember{mutableStateOf<Style?>(null)}
  var bearing by remember{mutableFloatStateOf(initialCamera?.bearing?.toFloat()?:0f)}
  var lastRecenter by remember{mutableIntStateOf(-1)}
+ var lastFollow by remember{mutableStateOf(false)}
+ var lastHeadingMode by remember{mutableStateOf(headingUp)}
+ var lastPerspective by remember{mutableStateOf(perspective)}
+ var rendered by remember{mutableStateOf<GpsFix?>(null)}
+ var lastFix by remember{mutableStateOf<GpsFix?>(null)}
+ var renderedBearing by remember{mutableStateOf<Double?>(null)}
+ var manualZoom by remember{mutableStateOf(false)}
+ var animating by remember{mutableStateOf(false)}
  var map by remember{mutableStateOf<MapLibreMap?>(null)}
  var ready by remember{mutableStateOf(false)}
  var failed by remember{mutableStateOf(false)}
@@ -117,9 +130,23 @@ import kotlinx.coroutines.launch
    if(initialCamera!=null)m.moveCamera(CameraUpdateFactory.newCameraPosition(initialCamera))
    else if(target!=null)m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(target.lat,target.lon),12.0))
    else m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(handle.header.centerLat,handle.header.centerLon),handle.header.centerZoom.toDouble()))
-   m.addOnCameraIdleListener{bearing=m.cameraPosition.bearing.toFloat();cameraCallback(m.cameraPosition)}
+   m.addOnCameraIdleListener{if(!animating){bearing=m.cameraPosition.bearing.toFloat();cameraCallback(m.cameraPosition)}}
    m.addOnCameraMoveStartedListener{reason->if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE)gestureCallback()}
-   m.setStyle(Style.Builder().fromJson(offlineStyle(listOf(handle.archive),dark))){s->if(!disposed){style=s;ready=true}}
+   m.setStyle(Style.Builder().fromJson(offlineStyle(listOf(handle.archive),dark))){s->if(!disposed){
+    s.addImage("drivenav-arrow-icon",directionBitmap())
+    s.addSource(GeoJsonSource("gps-direction","{\"type\":\"FeatureCollection\",\"features\":[]}"))
+    s.addLayer(SymbolLayer("drivenav-arrow","gps-direction").withProperties(
+     PropertyFactory.iconImage("drivenav-arrow-icon"),PropertyFactory.iconSize(0.75f),
+     PropertyFactory.iconAllowOverlap(true),PropertyFactory.iconIgnorePlacement(true),
+     PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+     PropertyFactory.iconRotate(Expression.get("bearing"))))
+    s.addImage("drivenav-destination-pin",destinationBitmap())
+    s.addSource(GeoJsonSource("route-destination","{\"type\":\"FeatureCollection\",\"features\":[]}"))
+    s.addLayer(SymbolLayer("route-destination-marker","route-destination").withProperties(
+     PropertyFactory.iconImage("drivenav-destination-pin"),PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+     PropertyFactory.iconAllowOverlap(true),PropertyFactory.iconIgnorePlacement(true)))
+    style=s;ready=true
+   }}
   }}
   onDispose{disposed=true;lifecycle.removeObserver(observer);stop();view.onDestroy()}
  }
@@ -130,6 +157,8 @@ import kotlinx.coroutines.launch
   val chosen=routes.getOrNull(chosenRoute)
   style?.getSourceAs<GeoJsonSource>("route-alternatives")?.setGeoJson(geo(if(routeFollowing)emptyList() else routes.filterIndexed{i,_->i!=chosenRoute}))
   style?.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(geo(listOfNotNull(chosen)))
+  val end=chosen?.points?.lastOrNull()
+  style?.getSourceAs<GeoJsonSource>("route-destination")?.setGeoJson(if(end!=null)pointGeoJson(end.lat,end.lon) else "{\"type\":\"FeatureCollection\",\"features\":[]}")
  }
  LaunchedEffect(map,ready,routes,chosenRoute,routeFollowing){
   val chosen=routes.getOrNull(chosenRoute)
@@ -141,28 +170,93 @@ import kotlinx.coroutines.launch
    }else map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.first().lat,p.first().lon),13.0))
   }
  }
- LaunchedEffect(style,gps.fix){
+ // Port of the archived DriveHome LocalMap motion implementation.
+ // No extrapolation: interpolate only between actual received GNSS fixes.
+ LaunchedEffect(style,map,ready,gps.fix,following,recenter,headingUp,autoZoom,perspective,manualZoom){
+  val s=style ?: return@LaunchedEffect
+  val m=map ?: return@LaunchedEffect
+  if(!ready)return@LaunchedEffect
   val fix=gps.fix
-  val json=if(fix==null)"{\"type\":\"FeatureCollection\",\"features\":[]}" else JSONObject().put("type","Feature").put("properties",JSONObject()).put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(fix.lon).put(fix.lat))).toString()
-  style?.getSourceAs<GeoJsonSource>("gps")?.setGeoJson(json)
+  val empty="{\"type\":\"FeatureCollection\",\"features\":[]}"
+  fun render(point:GpsFix?,direction:Double?){
+   val json=point?.let{pointGeoJson(it.lat,it.lon,direction)} ?: empty
+   s.getSourceAs<GeoJsonSource>("gps")?.setGeoJson(if(direction==null)json else empty)
+   s.getSourceAs<GeoJsonSource>("gps-direction")?.setGeoJson(if(direction!=null)json else empty)
+   val location=point?.let{Location("gps").apply{latitude=it.lat;longitude=it.lon;accuracy=it.accuracy}}
+   s.getSourceAs<GeoJsonSource>("gps-accuracy")?.setGeoJson(accuracyGeoJson(location))
+  }
+  if(fix==null){
+   rendered=null;lastFix=null;renderedBearing=null;lastRecenter=-1;lastFollow=false
+   render(null,null);return@LaunchedEffect
+  }
+  if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return@LaunchedEffect
+  val old=rendered
+  val previous=lastFix
+  val recentering=following&&(!lastFollow||lastRecenter!=recenter||old==null)
+  val modeChanged=headingUp!=lastHeadingMode||perspective!=lastPerspective
+  lastFollow=following;lastHeadingMode=headingUp;lastPerspective=perspective;lastRecenter=recenter;lastFix=fix
+  var targetFix=fix
+  if(old!=null && fix.speed!=null){
+   val metres=FloatArray(1)
+   Location.distanceBetween(old.lat,old.lon,fix.lat,fix.lon,metres)
+   if(MotionPolicy.stationaryJitter(fix.speed,metres[0],fix.accuracy))targetFix=fix.copy(lat=old.lat,lon=old.lon)
+  }
+  val from=old ?: targetFix
+  val cameraStart=m.cameraPosition
+  val zoom=if(recentering || (autoZoom && following && !manualZoom))MotionPolicy.navigationZoom(fix.speed,autoZoom).coerceIn(14.5,19.0) else cameraStart.zoom
+  val tilt=if(perspective)35.0 else 0.0
+  val oldDirection=renderedBearing
+  val measured=MotionPolicy.measuredBearing(fix)
+  val direction=measured ?: if(routeFollowing && fix.speed!=null && fix.speed<=0.8f)oldDirection else null
+  val targetBearing=if(!headingUp)0.0 else direction ?: if(modeChanged)0.0 else cameraStart.bearing
+  val interval=previous?.let{(fix.elapsedNanos-it.elapsedNanos)/1_000_000L} ?: 1000L
+  val duration=if(old==null||recentering||modeChanged)0L else MotionPolicy.duration(interval)
+  fun frame(f:Double){
+   val point=targetFix.copy(lat=from.lat+(targetFix.lat-from.lat)*f,lon=MotionPolicy.interpolateAngle(from.lon,targetFix.lon,f))
+   rendered=point
+   val angle=direction?.let{if(oldDirection==null)it else MotionPolicy.interpolateAngle(oldDirection,it,f)}
+   renderedBearing=angle
+   render(point,angle)
+   if(following){
+    val cameraBearing=(MotionPolicy.interpolateAngle(cameraStart.bearing,targetBearing,f)+360.0)%360.0
+    m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
+     .target(LatLng(point.lat,point.lon)).zoom(cameraStart.zoom+(zoom-cameraStart.zoom)*f)
+     .bearing(cameraBearing).tilt(cameraStart.tilt+(tilt-cameraStart.tilt)*f).build()))
+   }
+  }
+  animating=true
+  try{
+   if(duration==0L)frame(1.0) else {
+    val begun=withFrameNanos{it};var lastFrame=begun
+    while(true){
+     val now=withFrameNanos{it}
+     if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))break
+     val fraction=((now-begun)/1_000_000.0/duration).coerceIn(0.0,1.0)
+     if(fraction>=1.0||now-lastFrame>=33_000_000L){frame(fraction);lastFrame=now}
+     if(fraction>=1.0)break
+    }
+   }
+  }finally{animating=false}
+  if(following){bearing=m.cameraPosition.bearing.toFloat();cameraCallback(m.cameraPosition)}
  }
- LaunchedEffect(map,ready,gps.fix,following,recenter){
-  val fix=gps.fix
-  val m=map
-  if(ready && following && fix!=null && m!=null){
-   val p=LatLng(fix.lat,fix.lon)
-   if(lastRecenter!=recenter){
-    m.moveCamera(CameraUpdateFactory.newLatLngZoom(p,15.0));lastRecenter=recenter
-   }else m.moveCamera(CameraUpdateFactory.newLatLng(p))
+ // Outside follow mode the compass and perspective controls change the view, not GPS tracking.
+ LaunchedEffect(map,ready,headingUp,perspective,following){
+  val m=map ?: return@LaunchedEffect
+  if(ready&&!following){
+   val p=m.cameraPosition
+   m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(p).bearing(if(!headingUp)0.0 else p.bearing).tilt(if(perspective)35.0 else 0.0).build()))
   }
  }
  Column(modifier){
   Box(Modifier.fillMaxWidth().weight(1f)){
    AndroidView(factory={view},modifier=Modifier.fillMaxSize())
-   FilledTonalIconButton(onClick={map?.let{m->m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).build()))}},enabled=ready,modifier=Modifier.align(Alignment.TopStart).padding(10.dp).size(56.dp)){
-    Icon(painterResource(R.drawable.ic_nav_compass),contentDescription="Orienta a nord",modifier=Modifier.size(28.dp).rotate(-bearing))
+   Column(Modifier.align(Alignment.TopStart).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+    FilledTonalIconButton(onClick=onHeading,enabled=ready,modifier=Modifier.size(56.dp)){
+     Icon(painterResource(R.drawable.ic_nav_compass),contentDescription=if(headingUp)"Orienta a nord" else "Orienta nel senso di marcia",modifier=Modifier.size(28.dp).rotate(-bearing))
+    }
+    FilledTonalButton(onClick=onPerspective,enabled=ready,modifier=Modifier.size(56.dp),contentPadding=PaddingValues(0.dp)){Text(if(perspective)"3D" else "2D")}
    }
-   FilledTonalIconButton(onClick=onLocate,modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(following&&gps.fix!=null)Color(0xFF1968BE) else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(following&&gps.fix!=null)Color.White else MaterialTheme.colorScheme.onSurfaceVariant)){
+   FilledTonalIconButton(onClick={manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(following&&gps.fix!=null)Color(0xFF1968BE) else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(following&&gps.fix!=null)Color.White else MaterialTheme.colorScheme.onSurfaceVariant)){
     Icon(painterResource(R.drawable.ic_nav_locate),contentDescription="Localizzami",modifier=Modifier.size(28.dp))
    }
    Column(Modifier.align(Alignment.BottomStart).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -180,8 +274,8 @@ import kotlinx.coroutines.launch
     }
    }
    Column(Modifier.align(Alignment.TopEnd).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-    Button(onClick={map?.let{it.animateCamera(CameraUpdateFactory.zoomIn())}},enabled=ready,modifier=Modifier.size(56.dp).semantics{contentDescription="Ingrandisci mappa"},contentPadding=PaddingValues(0.dp)){Text("+",style=MaterialTheme.typography.headlineSmall)}
-    Button(onClick={map?.let{it.animateCamera(CameraUpdateFactory.zoomOut())}},enabled=ready,modifier=Modifier.size(56.dp).semantics{contentDescription="Riduci mappa"},contentPadding=PaddingValues(0.dp)){Text("−",style=MaterialTheme.typography.headlineSmall)}
+    Button(onClick={manualZoom=true;map?.let{it.animateCamera(CameraUpdateFactory.zoomIn())}},enabled=ready,modifier=Modifier.size(56.dp).semantics{contentDescription="Ingrandisci mappa"},contentPadding=PaddingValues(0.dp)){Text("+",style=MaterialTheme.typography.headlineSmall)}
+    Button(onClick={manualZoom=true;map?.let{it.animateCamera(CameraUpdateFactory.zoomOut())}},enabled=ready,modifier=Modifier.size(56.dp).semantics{contentDescription="Riduci mappa"},contentPadding=PaddingValues(0.dp)){Text("−",style=MaterialTheme.typography.headlineSmall)}
    }
   }
   if(failed)Text("Errore di rendering: verifica compatibilità del file e del provider.",color=MaterialTheme.colorScheme.error)

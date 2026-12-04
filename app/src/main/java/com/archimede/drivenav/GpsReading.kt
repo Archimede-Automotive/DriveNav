@@ -39,7 +39,8 @@ internal data class GpsReading(val fix:GpsFix?,val kmh:Int?,val status:String)
     if(!resumed || !preciseGpsAllowed(context))return
     now=SystemClock.elapsedRealtimeNanos()
     raw=GpsFix(location.latitude,location.longitude,if(location.hasAccuracy())location.accuracy else Float.NaN,
-     location.speed.takeIf{location.hasSpeed()},location.speedAccuracyMetersPerSecond.takeIf{location.hasSpeedAccuracy()},location.elapsedRealtimeNanos)
+     location.speed.takeIf{location.hasSpeed()},location.speedAccuracyMetersPerSecond.takeIf{location.hasSpeedAccuracy()},location.elapsedRealtimeNanos,
+     location.bearing.takeIf{location.hasBearing()},location.bearingAccuracyDegrees.takeIf{location.hasBearingAccuracy()})
     status="GPS attivo"
    }
    override fun onProviderEnabled(provider:String){if(resumed)status="Ricerca GPS…"}

@@ -88,4 +88,4 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed offline route preview, filters and departure reminders test. Managed library required; no toll prices or turn guidance yet. No new permissions." --prerelease
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed route preview with restored GNSS interpolation, directional arrow, heading-up, autozoom, 2D/3D and end-route confirmation. No turn guidance or toll prices yet." --prerelease

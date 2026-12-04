@@ -40,3 +40,6 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 - Una scelta se ottimale, due se breve/veloce differiscono, terza solo utile e non forzata; BRouter su RD5 privati, filtri, confronto, promemoria. Tariffario e guida svolta per svolta pendenti. Collaudo geometria, tempi, accessi, toll/filtri, annullamento, memoria, GPS, sicurezza e libreria migrata prima di avanzare.
 
 - 0.3.1: filtri in bozza fino a Calcola, annullamento non cambia preferenze; token di generazione protegge calcoli annullati, percorso parziale non marcato Ottimale. Test utente 0.3.1, non 0.3.0 intermedia.
+
+## 0.3.2 — ripristino parità guida baseline
+- Port MotionPolicy e test, rendering interpolato GNSS/camera, bearing validato, freccia direzionale, accuratezza, pin destinazione, autozoom, orientamento e 2D/3D. Fine percorso con conferma e ritorno mappa. Collaudo da passeggero o fermo; nessuna guida turn-by-turn fittizia. Audit sistematico baseline per funzioni offline mancanti prima di nuove feature.
