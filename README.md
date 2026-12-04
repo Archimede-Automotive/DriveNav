@@ -41,3 +41,5 @@ La versione 0.1.0 rileva cartelle e file candidati per nome ed estensione; non v
 
 ## Libreria gestita (0.2.4)
 Impostazioni > Installa libreria esistente (riutilizza copia mappa quando possibile) oppure Importa ZIP da Drive o file. Richiede ZIP unico con directory DriveNav/ e manifest. I due ZIP separati di GitHub vanno prima estratti nella stessa cartella, quindi importati come libreria esistente. Google Drive deve contenere il pacchetto, e il provider Android può usare spazio temporaneo. Dopo verifica offline e backup, la cartella sorgente può essere rimossa manualmente. Nessuna eliminazione automatica, APK separata.
+
+Development 0.3.7: branch-only maneuver and roundabout test. Do not install before acceptance of 0.3.6.

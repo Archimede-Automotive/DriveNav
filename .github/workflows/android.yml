@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main]
+    branches: [main, development/0.3.7-maneuvers]
     paths: ['app/**','*.gradle.kts','gradle.properties','.github/workflows/android.yml']
   workflow_dispatch:
     inputs:

@@ -23,16 +23,32 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  else CockpitColors(Color(0xFFF7FAFE),Color(0xFFCED9E6),Color(0xFF152438),Color(0xFF42556C),Color(0xFF135EA8),Color(0xFF805000))
 
 /** Replaced by a real maneuver card only when the routing engine exposes verified hints. */
-@Composable internal fun DrivingHeader(state:ProgressState,dark:Boolean,rerouting:Boolean=false){
+@Composable internal fun DrivingHeader(state:ProgressState,dark:Boolean,rerouting:Boolean=false,maneuver:ManeuverAhead?=null){
  val c=cockpit(dark)
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth(),shadowElevation=3.dp){
-  Row(Modifier.padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-   Box(Modifier.size(40.dp).background(c.line,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
-    Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=if(state==ProgressState.ON_ROUTE)c.accent else c.warning,modifier=Modifier.size(25.dp))
+  Column{
+   Row(Modifier.padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
+    if(maneuver!=null && state==ProgressState.ON_ROUTE && !rerouting){
+     Icon(painterResource(maneuverIcon(maneuver.hint.kind)),contentDescription=null,tint=c.accent,modifier=Modifier.size(56.dp))
+     Column(Modifier.weight(1f)){
+      Text(if(maneuver.inside && maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else distance(maneuver.metres),fontSize=30.sp,fontWeight=FontWeight.Bold)
+      Text(maneuver.instruction,style=MaterialTheme.typography.titleLarge,color=c.accent,fontWeight=FontWeight.SemiBold)
+     }
+    }else{
+     Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=if(state==ProgressState.ON_ROUTE)c.accent else c.warning,modifier=Modifier.size(40.dp))
+     Column(Modifier.weight(1f)){
+      Text(if(rerouting)"Ricalcolo percorso…" else when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca posizione";ProgressState.OFF_ROUTE->"Fuori percorso"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+      Text(when(state){ProgressState.ON_ROUTE->"Nessuna manovra disponibile";ProgressState.WAITING->"In attesa di GPS preciso";ProgressState.OFF_ROUTE->"Ricerca automatica di un nuovo itinerario"},style=MaterialTheme.typography.bodySmall,color=c.secondary)
+     }
+    }
    }
-   Column(Modifier.weight(1f)){
-    Text(if(rerouting)"Ricalcolo percorso…" else when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca posizione";ProgressState.OFF_ROUTE->"Fuori percorso"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-    Text(when(state){ProgressState.ON_ROUTE->"Anteprima · svolte non attive";ProgressState.WAITING->"In attesa di GPS preciso";ProgressState.OFF_ROUTE->"Ricerca automatica di un nuovo itinerario"},style=MaterialTheme.typography.bodySmall,color=c.secondary)
+   if(maneuver!=null && state==ProgressState.ON_ROUTE && !rerouting)maneuver.next?.let{next->
+    HorizontalDivider(color=c.line)
+    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     Text("E poi",color=c.secondary,style=MaterialTheme.typography.labelLarge)
+     Icon(painterResource(maneuverIcon(next.kind)),contentDescription=null,tint=c.text,modifier=Modifier.size(24.dp))
+     Text(if(next.kind==ManeuverKind.ROUNDABOUT)next.exit.toString()+"ª uscita" else next.kind.instruction,style=MaterialTheme.typography.bodyMedium)
+    }
    }
   }
  }
@@ -118,4 +134,14 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
    }
   },
   dismissButton={TextButton(onClick=onContinue,modifier=Modifier.heightIn(min=48.dp)){Text("Annulla")}})
+}
+
+private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
+ ManeuverKind.LEFT,ManeuverKind.SHARP_LEFT->R.drawable.ic_turn_left
+ ManeuverKind.RIGHT,ManeuverKind.SHARP_RIGHT->R.drawable.ic_turn_right
+ ManeuverKind.KEEP_LEFT,ManeuverKind.SLIGHT_LEFT,ManeuverKind.EXIT_LEFT->R.drawable.ic_turn_fork_left
+ ManeuverKind.KEEP_RIGHT,ManeuverKind.SLIGHT_RIGHT,ManeuverKind.EXIT_RIGHT->R.drawable.ic_turn_fork_right
+ ManeuverKind.UTURN->R.drawable.ic_turn_uturn
+ ManeuverKind.ROUNDABOUT->R.drawable.ic_turn_roundabout
+ ManeuverKind.STRAIGHT->R.drawable.ic_turn_straight
 }
