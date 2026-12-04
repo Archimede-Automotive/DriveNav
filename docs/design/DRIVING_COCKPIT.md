@@ -1,0 +1,31 @@
+# DriveNav — Driving Cockpit v0.3.4 (proposta design e requisiti)
+Data: 2026-12-04. Benchmark documentale, non test fisico delle app concorrenti. Nessuna modifica runtime in questa revisione.
+
+## Evidenze 0.3.3
+Release v0.3.3 e CI 47374141286 success. Screenshot utente 17:30/17:32: freccia e heading-up, linea blu residua, distanza 24,3 -> 23,3 km, durata 31 -> 30 min, ETA 18:01 invariata. Il codice calcola LocalTime.now + secondi residui in ricomposizione; sosta/ritardo e perdita GPS ancora da verificare. L'utente critica campo ricerca e ingranaggio durante guida, footer e controlli +/-, assenza istruzioni/zoom rotatorie. Non registrare posizione personale.
+
+## Benchmark e fonti
+- Google Maps: guida svolte/voce, next turn, ETA aggiornato, corsie, controlli mappa. https://support.google.com/maps/answer/3273406 ; https://support.google.com/maps/answer/10565726
+- Waze: guida corsie a incroci/uscite/rotatorie, stop tramite ETA bar. https://support.google.com/waze/answer/10002827 ; https://support.google.com/waze/answer/6286774
+- OsmAnd: zoom mirato alla prossima manovra e widget guida, distanza/tempo/ETA. https://osmand.net/docs/user/navigation/guidance/map-during-navigation/ ; https://osmand.net/docs/user/widgets/nav-widgets/
+- HERE WeGo: cambio orientamento tramite bussola in guida. https://help.here.com/faq/routing_and_navigation
+- Magic Earth: ripristino follow/zoom, istruzioni uscita rotatorie, rimozione badge che coprono strada. https://www.magicearth.com/changelog ; https://www.magicearth.com/faq/en
+- TomTom: pannello istruzione, informazioni percorso, vista panoramica. https://download.tomtom.com/open/manuals/TomTom_Navigation_for_iPhone/html/en-gb/Theguidanceview-EU-GONDSIOS.htm ; https://docs.tomtom.com/automotive-solutions/en/driver-experience/map-views
+Le funzioni online dei concorrenti non implicano disponibilità offline; alcuni navigatori conservano +/- (TomTom), scelta DriveNav: nasconderli di default, alternativa accessibile opzionale nelle impostazioni.
+
+## Stati UI
+1. Esplorazione: ricerca in alto + ingranaggio, mappa, localizzami, tachimetro quando GPS valido, 2D/3D e bussola non ridondanti. Pinch e doppio tap; pulsanti zoom disattivati di default (opzione accessibilità da verificare).
+2. Scelta itinerario: mappa alternative, tempo/distanza/pedaggi noti, filtri persistenti; non forzare tre percorsi; promemoria fari/cintura.
+3. Guida: sostituire ricerca e gear con pannello prossima manovra. Icona grande, distanza grande, testo breve, nome strada solo se effettivamente disponibile; secondo step solo se utile e ravvicinato. Se manovra non disponibile mostra stato onesto, non freccia inventata. Mappa occupa spazio prevalente, freccia veicolo nella parte inferiore della vista (circa 65–72%, da calibrare), lascia vedere tratto davanti; heading-up, follow e 2D/3D preservati. Comandi sovrapposti minimi, localizzami quando necessario, tachimetro leggibile, limite solo se dato affidabile (nessun trattino permanente per funzione non implementata). Niente footer tecnico permanente, rispettare attribuzione cartografica.
+4. Barra inferiore compatta: durata residua primaria, km e ora arrivo separati e chiaramente etichettati; destinazione secondaria. Azione termina unica, icona accessibile, conferma Continua/Termina, non perdere GPS. Nessuna azione complessa durante marcia. Eventuale pannello dettagli apribile da fermo. Test portrait/landscape (QS8 verticale), font grandi, tema chiaro/scuro, touch >=48dp preferibile 56.
+5. Arrivo: solo quando rilevamento affidabile di fine percorso; lascia mappa e GPS, feedback chiaro, no termine anticipato.
+
+## Motore manovre / rotatorie
+BRouter pin 4d2639af77ea5ed9c30d3e400764eb6f9e8522da verificato: OsmTrack.getVoiceHint(index) pubblico; VoiceHint.getExitNumber() pubblico, cmd/indexInTrack package-private; VoiceHintProcessor conta le uscite via topologia/detour e roundabout tags. RoutingEngine invoca processVoiceHints; car-vario turnInstructionMode=1 auto, impostare modalità esplicita compatibile e verificare turnInstructionRoundabouts. Valutare bridge Java minimale nel package btools.router che restituisca DTO (indice, tipo, uscita, coordinate), senza modificare algoritmo o esporre reflection. Verificare che build source pin e patch KinematicPath preservino accessi/istruzioni. Non stimare numero uscita da angolo o geometria. Test fixture RD5 reale o simulazioni documentate: prima/seconda/terza uscita, rotatorie multiple, svolte, inversioni, corsie (solo se dati disponibili), passaggio entrata/uscita, fuori rotta e GPS incerto. Nomi stradali solo da fonte associata affidabile, nessuna promessa copertura.
+- Prossima manovra derivata da indice di rotta + progresso, distanza cumulativa residua all'evento; non avanzare su fix incerto, no falsa indicazione fuori percorso.
+- Zoom in avvicinamento a manovra, in funzione di velocità e distanza e estensione geometrica utile (rotatoria tutta visibile, incluse entrata e uscita quando possibile), mantieni dettaglio fino a uscita confermata, ritorno graduale allo zoom normale. Smoothing/isteresi, rispettare gesto manuale e ricentratura. Valori iniziali da collaudare: anticipazione 250–400 m a seconda della velocità; non hardcode uguale per tutte le strade. Niente zoom oscillante, no regressione freccia/heading-up.
+- ETA da progresso e clock; test sosta, ritardo, tunnel, GPS mancante. Non mostrare valori live affidabili quando fix insufficiente. Ricalcolo automatico con hysteresis e timeout, preservare filtri e rotta precedente finché nuova valida; guida vocale TTS offline opzionale dopo validazione manovre. Nessuna trasmissione posizione.
+- Limiti e pedaggi monetari richiedono dati specifici; traffico live non disponibile offline; niente falsi valori o pulsanti fittizi.
+
+## Sequenza e gate
+Proposta 0.3.4: UI stati, barra inferiore, rimozione +/- default, gesture, camera look-ahead; manovre BRouter/rotatorie e zoom in incremento successivo o stessa release solo dopo test verificabili. Bloccare avanzamento funzionale su test falliti; confronto screenshot implementazione con design prima del rilascio, non solo mockup. Collaudo da fermo/passeggero. Firma, libreria e DriveHome invariati. Attendere via utente esplicito prima di modifica codice durante collaudo.

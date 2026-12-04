@@ -25,3 +25,5 @@ Fonte immutata: baseline DriveHome 0.4.14.2.6. Questo audit distingue codice rec
 - Non cancellare libreria o dati utente, mantenere firma permanente, non modificare DriveHome.
 
 - 0.3.3: GPS mantenuto in ricerca, acquisizione automatica e ripresa follow; nuovo avanzamento su geometria BRouter, tempi cumulativi e linea residua. Non dichiarare parità completa o navigazione turn-by-turn prima dei test. Verifica no regressioni motion/2D/3D/filtri/promemoria.
+
+- Collaudo 0.3.3: progresso visivo e stime residui osservati su screenshot, non ancora convalidati su deviazione/sosta. Nuovo gate UX: [Driving Cockpit](design/DRIVING_COCKPIT.md), separazione stati, controlli essenziali, zoom manovra, recupero VoiceHint BRouter, verifica screenshot reale e no regressioni GPS/heading-up/filtri. Non dichiarare svolte o rotatorie attive prima della verifica dati e test.
