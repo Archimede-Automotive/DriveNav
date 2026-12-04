@@ -51,3 +51,6 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 
 ## Driving Cockpit — revisione dopo collaudo 0.3.3
 - [Benchmark e specifica UX](docs/design/DRIVING_COCKPIT.md): separare esplorazione, scelta, guida, arrivo; sostituire ricerca durante guida con manovra, footer ETA compatto, nascondere +/- per default, gesture, camera look-ahead, zoom adattivo e uscita rotatoria ricavate da BRouter, non indovinate. Verifica ETA a sosta/ritardo e regressioni. Guida voce e rerouting successivi; nessuna promessa dati corsie/limiti/pedaggi se indisponibili.
+
+## 0.3.4 — Driving Cockpit UI
+- Header guida, footer premium responsive, ETA clock, gesture e zoom opzionale, look-ahead camera, elimina limite vuoto. Collaudo UI e regressioni prima di procedere. 0.3.5: manovre reali, rotatorie, zoom adattivo. 0.3.6: limiti e guida corsie con dati verificati (non solo geometria), mai valori inventati. Rerouting e voce ancora da implementare.

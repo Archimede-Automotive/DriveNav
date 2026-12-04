@@ -35,6 +35,8 @@ internal class LibraryStore(context: Context) {
  fun setGpsEnabled(value:Boolean){prefs.edit().putBoolean("gpsEnabled",value).apply()}
  fun headingUp()=prefs.getBoolean("headingUp",true)
  fun setHeadingUp(value:Boolean){prefs.edit().putBoolean("headingUp",value).apply()}
+ fun zoomButtons()=prefs.getBoolean("zoomButtons",false)
+ fun setZoomButtons(value:Boolean){prefs.edit().putBoolean("zoomButtons",value).apply()}
  fun autoZoom()=prefs.getBoolean("autoZoom",true)
  fun setAutoZoom(value:Boolean){prefs.edit().putBoolean("autoZoom",value).apply()}
  fun perspective()=prefs.getBoolean("perspective",false)

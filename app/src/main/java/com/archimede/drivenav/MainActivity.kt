@@ -77,6 +77,7 @@ class MainActivity:ComponentActivity(){
  var endDialog by remember{mutableStateOf(false)}
  var headingUp by remember{mutableStateOf(store.headingUp())}
  var autoZoom by remember{mutableStateOf(store.autoZoom())}
+ var zoomButtons by remember{mutableStateOf(store.zoomButtons())}
  var perspective by remember{mutableStateOf(store.perspective())}
  var camera by remember{mutableStateOf<CameraPosition?>(null)}
  val scope=rememberCoroutineScope()
@@ -255,6 +256,7 @@ class MainActivity:ComponentActivity(){
       Text("Posizione e guida",style=MaterialTheme.typography.titleLarge)
       ListItem(headlineContent={Text("Orientamento nel senso di marcia")},trailingContent={Switch(checked=headingUp,onCheckedChange={headingUp=it;store.setHeadingUp(it)})})
       ListItem(headlineContent={Text("Zoom automatico")},supportingContent={Text("Si adatta alla velocità di marcia")},trailingContent={Switch(checked=autoZoom,onCheckedChange={autoZoom=it;store.setAutoZoom(it)})})
+      ListItem(headlineContent={Text("Pulsanti zoom")},supportingContent={Text("Facoltativi per accessibilità; puoi usare due dita sulla mappa.")},trailingContent={Switch(checked=zoomButtons,onCheckedChange={zoomButtons=it;store.setZoomButtons(it)})})
       ListItem(headlineContent={Text("Prospettiva 3D")},trailingContent={Switch(checked=perspective,onCheckedChange={perspective=it;store.setPerspective(it)})})
       ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("Durante mappa e ricerca in primo piano. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
       Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti stradali non sono ancora disponibili; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
@@ -266,12 +268,14 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.3",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night 0.3.4",style=MaterialTheme.typography.titleMedium)
       Text("Anteprima offline con posizione e velocità GPS. Anteprima itinerari offline con confronto. Indirizzi, tariffari, svolte, rerouting e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
     else->Column(body){
-     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     if(routeFollowing){
+      DrivingHeader(progressState,dark)
+     }else Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).heightIn(min=56.dp).clickable(enabled=connected){screen="search"}){
        Column(Modifier.padding(horizontal=16.dp,vertical=9.dp)){
         Text("Dove vuoi andare?",style=MaterialTheme.typography.titleMedium)
@@ -283,7 +287,7 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it;if(routeFollowing&&!following)gestureTick++},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureTick++},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress)
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it;if(routeFollowing&&!following)gestureTick++},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureTick++},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress,showZoomButtons=zoomButtons)
         if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
         }
@@ -292,7 +296,7 @@ class MainActivity:ComponentActivity(){
       if(routes.isNotEmpty()&&!routeFollowing){
        RouteChoicePanel(routes,chosen,{chosen=it},{if(reminder)departDialog=true else startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,Modifier.fillMaxWidth().heightIn(max=300.dp))
       }else if(routeFollowing){
-       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,{endDialog=true},{calculateRoute()})
+       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,{endDialog=true},{calculateRoute()})
       }else target?.let{item->
        Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
