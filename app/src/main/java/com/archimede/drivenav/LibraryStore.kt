@@ -27,6 +27,10 @@ internal class LibraryStore(context: Context) {
   check(prefs.edit().putString("tree",uri.toString()).commit())
   return uri
  }
+ fun routePrefs()=RoutePrefs(prefs.getBoolean("avoidToll",false),prefs.getBoolean("avoidMotorway",false),prefs.getBoolean("avoidFerry",false),prefs.getBoolean("avoidUnpaved",false))
+ fun setRoutePrefs(p:RoutePrefs){prefs.edit().putBoolean("avoidToll",p.toll).putBoolean("avoidMotorway",p.motorway).putBoolean("avoidFerry",p.ferry).putBoolean("avoidUnpaved",p.unpaved).apply()}
+ fun reminder()=prefs.getBoolean("departureReminder",true)
+ fun setReminder(value:Boolean){prefs.edit().putBoolean("departureReminder",value).apply()}
  fun theme():String=prefs.getString("theme","auto") ?: "auto"
  fun setTheme(value:String){ prefs.edit().putString("theme",value).apply() }
  fun select(uri:Uri) {

@@ -35,3 +35,6 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 
 ## Requisiti 0.3.x — itinerari e partenza sicura
 - [Specifica dettagliata](docs/route-choice-and-safety.md): almeno tre alternative distinte quando disponibili, più breve, più veloce, confronto con/senza pedaggi; filtri persistenti; stima pedaggi con tariffario autorizzato e verificato; promemoria fari e cinture prima dell'avvio. Prezzi/ETA non inventati. Incrementi separati: motore e alternative, tariffario, guida. Nessun dato pesante nell'APK.
+
+## 0.3.0 — anteprima itinerari offline
+- Una scelta se ottimale, due se breve/veloce differiscono, terza solo utile e non forzata; BRouter su RD5 privati, filtri, confronto, promemoria. Tariffario e guida svolta per svolta pendenti. Collaudo geometria, tempi, accessi, toll/filtri, annullamento, memoria, GPS, sicurezza e libreria migrata prima di avanzare.

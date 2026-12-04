@@ -4,7 +4,7 @@ Stato: requisiti richiesti dall'utente, non implementati nella 0.2.5. Prossimo i
 
 ## Percorsi e preferenze
 - BRouter v1.7.10 pin 4d2639af77ea5ed9c30d3e400764eb6f9e8522da, lookup 11, recupero baseline archiviata. Verificare effettivo supporto dei tag e dei parametri nel profilo pin, non assumere compatibilità con master.
-- Obiettivo almeno tre alternative distinte: minimo tempo stimato, minima distanza, senza pedaggi; includere alternativa a pedaggio quando disponibile e utile al confronto. Se coincidenti, cercare alternative geometricamente distinte; mostrare meno di tre se non esistono. Nessuna rotta inventata.
+- Numero non forzato: una scelta Ottimale se breve e veloce coincidono, due se distinte, eventuale terza gratuita se uno dei vincitori naturali usa pedaggi e il confronto è utile. Mai forzare percorsi a pagamento, mai duplicati, mai generare deviazioni artificiali. Concordia–Mirandola esempio di viaggio locale.
 - Preferenze persistenti modificabili prima del viaggio: evita pedaggi, autostrade, traghetti. Evita sterrati e ZTL proposti: attivare solo quando supportati e verificati. Non confondere autostrade con pedaggi. Rispettare accessi/limitazioni stradali note; non promettere copertura ZTL completa. Se filtro non soddisfatto, non avviare percorso in violazione senza avviso e scelta esplicita.
 - Confronto mappa con selezione sincronizzata, distanza, durata stimata, ETA, pedaggio, indicazione filtri/violazioni e tempo/distanza differenziali; nessuna falsa precisione o traffico live in offline. Calcoli cancellabili, sequenziali o limitati per memoria QS8, con gestione segmenti mancanti e timeout.
 - Riutilizzare RD5 nella libreria privata gestita, nessuna duplicazione dei segmenti. Conservare firma, SAF e dati esistenti.

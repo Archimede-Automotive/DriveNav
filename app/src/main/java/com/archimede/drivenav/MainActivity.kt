@@ -61,6 +61,17 @@ class MainActivity:ComponentActivity(){
  var verifying by remember{mutableStateOf(false)}
  var verifyJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
  var target by remember{mutableStateOf<CityResult?>(null)}
+ var routePrefs by remember{mutableStateOf(store.routePrefs())}
+ var reminder by remember{mutableStateOf(store.reminder())}
+ var routes by remember{mutableStateOf<List<RouteChoice>>(emptyList())}
+ var chosen by remember{mutableIntStateOf(0)}
+ var routeBusy by remember{mutableStateOf(false)}
+ var routeError by remember{mutableStateOf<String?>(null)}
+ var routePartial by remember{mutableStateOf(false)}
+ var routeJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
+ var filterDialog by remember{mutableStateOf(false)}
+ var departDialog by remember{mutableStateOf(false)}
+ var routeFollowing by remember{mutableStateOf(false)}
  var camera by remember{mutableStateOf<CameraPosition?>(null)}
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
@@ -74,10 +85,26 @@ class MainActivity:ComponentActivity(){
  }
  val gps=rememberGps(gpsEnabled && screen=="map",gpsPermission)
  fun locate(){
-  target=null;gpsEnabled=true;following=true;recenter++
+  gpsEnabled=true;following=true;recenter++
   gpsPermission=preciseGpsAllowed(context)
   if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
  }
+ fun clearRoute(){routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false}
+ fun calculateRoute(){
+  val destination=target?:return
+  val from=gps.fix
+  val tree=uri
+  if(from==null){routeError="Tocca Localizzami e attendi una posizione GPS valida.";return}
+  if(tree==null)return
+  clearRoute();following=false;routeBusy=true
+  routeJob=scope.launch{
+   try{
+    val result=DriveRouter(context,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),routePrefs)
+    routes=result.choices;routeError=result.error;routePartial=result.partial
+   }finally{routeBusy=false}
+  }
+ }
+ fun startRoute(){departDialog=false;routeFollowing=true;following=true;recenter++}
  var importing by remember{mutableStateOf(false)}
  var importProgress by remember{mutableFloatStateOf(0f)}
  var importMessage by remember{mutableStateOf<String?>(null)}
@@ -108,7 +135,7 @@ class MainActivity:ComponentActivity(){
   }
  }
  LaunchedEffect(uri,revision){
-  status=null;verifyText=null;target=null;camera=null
+  clearRoute();status=null;verifyText=null;target=null;camera=null
   val selected=uri
   if(selected!=null){
    busy=true
@@ -120,11 +147,13 @@ class MainActivity:ComponentActivity(){
  BackHandler(screen!="map"){if(!importing)screen="map"}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
+  if(filterDialog)AlertDialog(onDismissRequest={filterDialog=false},title={Text("Preferenze itinerario")},text={RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it)}},confirmButton={Button(onClick={filterDialog=false;calculateRoute()}){Text("Calcola")}},dismissButton={TextButton(onClick={filterDialog=false}){Text("Chiudi")}})
+  if(departDialog)DepartureReminder({departDialog=false},{startRoute()})
   Scaffold(contentWindowInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)){padding->
    val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
    when(screen){
     "search"->if(selected!=null && connected){
-     SearchScreen(store,selected,body,{screen="map"}){item->target=item;following=false;camera=null;screen="map"}
+     SearchScreen(store,selected,body,{screen="map"}){item->clearRoute();target=item;following=false;camera=null;screen="map"}
     }else{
      Column(body.padding(16.dp)){Text("Libreria non disponibile");Button(onClick={screen="settings"}){Text("Impostazioni")}}
     }
@@ -186,6 +215,10 @@ class MainActivity:ComponentActivity(){
       }
       Text("Conteggi per nome ed estensione. Il checksum confronta il manifest locale, non prova autenticità o copertura.",style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
+      Text("Itinerari",style=MaterialTheme.typography.titleLarge)
+      RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
+      ListItem(headlineContent={Text("Promemoria fari e cintura")},trailingContent={Switch(checked=reminder,onCheckedChange={reminder=it;store.setReminder(it)})})
+      HorizontalDivider()
       Text("Posizione e guida",style=MaterialTheme.typography.titleLarge)
       ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("Solo mentre la mappa è visibile. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;following=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
       Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti stradali non sono ancora disponibili; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
@@ -197,8 +230,8 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.2.5",style=MaterialTheme.typography.titleMedium)
-      Text("Anteprima offline con posizione e velocità GPS. Indirizzi, limiti stradali, itinerari e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
+      Text("DriveNav · Fiesta Night 0.3.0",style=MaterialTheme.typography.titleMedium)
+      Text("Anteprima offline con posizione e velocità GPS. Anteprima itinerari offline con confronto. Indirizzi, tariffari, svolte, rerouting e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
     else->Column(body){
@@ -214,20 +247,33 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false})
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing)
         if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
         }
        }
       }
-      target?.let{item->
+      if(routes.isNotEmpty()&&!routeFollowing){
+       RouteChoicePanel(routes,chosen,{chosen=it},{if(reminder)departDialog=true else startRoute()},{filterDialog=true},{clearRoute()},routePartial,Modifier.fillMaxWidth().heightIn(max=300.dp))
+      }else if(routeFollowing){
+       val p=routes.getOrNull(chosen)?.route?.preview
+       Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f)){Text(target?.name.orEmpty(),style=MaterialTheme.typography.titleMedium);Text(if(p!=null)distance(p.metres)+" · "+duration(p.seconds)+" iniziali" else "Percorso");Text("Segui la mappa · svolte non attive",style=MaterialTheme.typography.bodySmall)}
+        TextButton(onClick={clearRoute();following=false}){Text("Termina")}
+       }
+      }else target?.let{item->
        Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
-        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-         Column(Modifier.weight(1f)){
-          Text(item.name,style=MaterialTheme.typography.titleLarge)
-          Text(item.context,style=MaterialTheme.typography.bodyMedium)
+        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+         Row(verticalAlignment=Alignment.CenterVertically){
+          Column(Modifier.weight(1f)){Text(item.name,style=MaterialTheme.typography.titleLarge);Text(item.context,style=MaterialTheme.typography.bodyMedium)}
+          TextButton(onClick={clearRoute();target=null},modifier=Modifier.heightIn(min=48.dp)){Text("Chiudi")}
          }
-         TextButton(onClick={target=null},modifier=Modifier.heightIn(min=48.dp)){Text("Chiudi")}
+         if(routeBusy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Calcolo itinerari offline…");TextButton(onClick={clearRoute()}){Text("Annulla")}}
+         else Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+          OutlinedButton(onClick={filterDialog=true},modifier=Modifier.weight(1f).heightIn(min=56.dp)){Text("Filtri")}
+          Button(onClick={calculateRoute()},modifier=Modifier.weight(1f).heightIn(min=56.dp)){Text("Itinerari")}
+         }
+         routeError?.let{Text(it,color=MaterialTheme.colorScheme.error)}
         }
        }
       }

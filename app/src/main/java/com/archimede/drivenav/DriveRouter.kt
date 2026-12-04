@@ -1,0 +1,90 @@
+package com.archimede.drivenav
+
+import android.content.Context
+import android.net.Uri
+import btools.mapaccess.PhysicalFile
+import btools.router.RoutingContext
+import btools.router.RoutingEngine
+import btools.router.RoutingParamCollector
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+internal data class RouteBatch(val choices:List<RouteChoice>,val error:String?=null,val partial:Boolean=false)
+internal class DriveRouter(private val context:Context,private val store:LibraryStore){
+ companion object {private val executor=Executors.newSingleThreadExecutor()}
+ private fun profile(dir:File,prefs:RoutePrefs,short:Boolean):File{
+  val source=context.assets.open("brouter/car-vario.brf").bufferedReader().use{it.readText()}
+  fun set(input:String,name:String,value:String):String{
+   val pattern=Regex("(?m)^assign\\s+"+name+"\\s*=\\s*[^#\\r\\n]+")
+   require(pattern.findAll(input).count()==1)
+   return pattern.replace(input,"assign "+name+" = "+value+" ")
+  }
+  var p=source
+  p=set(p,"avoid_toll",prefs.toll.toString())
+  p=set(p,"avoid_motorways",prefs.motorway.toString())
+  p=set(p,"avoid_unpaved",prefs.unpaved.toString())
+  p=set(p,"vmax","130")
+  p=p.replace("---context:way","assign drivenav_shortest = "+short+"\nassign drivenav_avoid_ferry = "+prefs.ferry+"\nassign processUnusedTags = true\n\n---context:way")
+  require(p.contains("else if is_avoided_motorway then 10"))
+  p=p.replace("else if is_avoided_motorway then 10","else if is_avoided_motorway then 10000\n  else if and drivenav_avoid_ferry route=ferry then 10000")
+  val file=File(dir,"route-"+short+"-"+prefs.hashCode()+".brf")
+  file.writeText(p);return file
+ }
+ private fun tags(rows:List<String>,distance:Int):Pair<Boolean,Boolean>{
+  var metres=0L;var toll=false
+  for(row in rows){
+   val fields=row.split('\t')
+   if(fields.size<11)continue
+   metres+=(fields[3].toLongOrNull()?:0L).coerceAtLeast(0)
+   val way=fields[9];val node=fields[10]
+   if(Regex("(^|\\s)toll(:motorcar|:motor_vehicle)?=yes(\\s|$)").containsMatchIn(way)||Regex("(^|\\s)barrier=toll_booth(\\s|$)").containsMatchIn(node))toll=true
+  }
+  return toll to (metres>=distance*0.95 && rows.isNotEmpty())
+ }
+ suspend fun calculate(tree:Uri,from:RoutePoint,to:RoutePoint,prefs:RoutePrefs):RouteBatch=suspendCancellableCoroutine{cont->
+  val active=AtomicReference<RoutingEngine?>(null)
+  cont.invokeOnCancellation{active.get()?.terminate()}
+  executor.execute{
+   if(!cont.isActive)return@execute
+   val result=try{
+    val root=store.managedRoot(tree) ?: error("Installa la libreria esistente nelle impostazioni: il motore usa i segmenti senza duplicarli.")
+    val segments=File(root,"routing")
+    require(from.valid()&&to.valid()&&from!=to){"Partenza e destinazione non valide"}
+    for(point in listOf(from,to)){
+     val file=File(segments,RoutingModels.segment(point))
+     require(file.isFile && PhysicalFile.checkVersionIntegrity(file)==RoutingModels.LOOKUP_VERSION){"Segmento RD5 mancante o incompatibile"}
+    }
+    val dir=File(context.noBackupFilesDir,"router-profiles");check(dir.mkdirs()||dir.isDirectory)
+    context.assets.open("brouter/lookups.dat").use{input->File(dir,"lookups.dat").outputStream().use{input.copyTo(it)}}
+    val candidates=mutableListOf<RouteCandidate>();var partial=false
+    fun run(short:Boolean,p:RoutePrefs,alternative:Int=0){
+     if(!cont.isActive)return
+     val rc=RoutingContext().apply{localFunction=profile(dir,p,short).absolutePath;memoryclass=64;setAlternativeIdx(alternative)}
+     val points=RoutingParamCollector().readPositions(doubleArrayOf(from.lon,to.lon),doubleArrayOf(from.lat,to.lat))
+     val e=RoutingEngine(null,null,segments,points,rc);e.quite=true;active.set(e)
+     if(!cont.isActive){e.terminate();active.set(null);return}
+     try{
+      e.doRun(30_000L)
+      val t=e.foundTrack
+      if(e.errorMessage!=null||t==null||t.nodes.size !in 2..200_000||t.distance<=0||t.totalSeconds<=0){partial=true;return}
+      val route=t.nodes.map{RoutePoint(it.iLat/1e6-90.0,it.iLon/1e6-180.0)}
+      if(route.any{!it.valid()}){partial=true;return}
+      val (paid,complete)=tags(t.aggregateMessages(),t.distance)
+      if(p.toll&&paid){partial=true;return}
+      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds),paid,complete,if(short)"distance" else "time"))
+     }finally{active.compareAndSet(e,null)}
+    }
+    run(false,prefs);run(true,prefs)
+    // No forced paid path. A free comparison is useful only if a natural winner uses a toll.
+    if(!prefs.toll&&candidates.any{it.paid})run(false,prefs.copy(toll=true))
+    val choices=RouteChoices.select(candidates)
+    RouteBatch(choices,if(choices.isEmpty())"Nessun itinerario disponibile con questi filtri. Controlla copertura e preferenze." else null,partial)
+   }catch(e:Exception){RouteBatch(emptyList(),if(e is IllegalStateException || e is IllegalArgumentException)e.message?.takeIf{it.startsWith("Installa")||it.startsWith("Segmento")||it.startsWith("Partenza")} ?: "Calcolo non riuscito. Controlla libreria e preferenze." else "Calcolo non riuscito. Controlla libreria e preferenze.")}
+   catch(_:OutOfMemoryError){RouteBatch(emptyList(),"Memoria insufficiente per il calcolo")}
+   catch(_:LinkageError){RouteBatch(emptyList(),"Motore di calcolo non disponibile")}
+   if(cont.isActive)cont.resumeWith(Result.success(result))
+  }
+ }
+}
