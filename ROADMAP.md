@@ -32,3 +32,6 @@ Non rimuovere codice/dati DriveHome prima di verifica e autorizzazione separata.
 
 ## 0.2.5 — strumenti guida
 - Posizione GNSS foreground on-demand, follow, orientamento nord, tachimetro GPS verificato con valori non disponibili espliciti, icona impostazioni. Limiti reali richiedono dataset stradale e map matching direzionale; non implementare valori inventati. Prossimi incrementi: ricerca civici/POI, BRouter itinerario offline, ETA, svolte, rerouting, voce e limiti verificati. Collaudo 0.2.5 prima di aggiunte.
+
+## Requisiti 0.3.x — itinerari e partenza sicura
+- [Specifica dettagliata](docs/route-choice-and-safety.md): almeno tre alternative distinte quando disponibili, più breve, più veloce, confronto con/senza pedaggi; filtri persistenti; stima pedaggi con tariffario autorizzato e verificato; promemoria fari e cinture prima dell'avvio. Prezzi/ETA non inventati. Incrementi separati: motore e alternative, tariffario, guida. Nessun dato pesante nell'APK.
