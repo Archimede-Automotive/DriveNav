@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
  var error by remember(tree,attempt){mutableStateOf<MapAccessError?>(null)}
  var nativeFailed by remember(tree,attempt){mutableStateOf(false)}
  var copying by remember(tree){mutableStateOf(false)}
- var progress by remember(tree){mutableFloatStateOf(0f)}
+ var copyProgress by remember(tree){mutableFloatStateOf(0f)}
  var copyMessage by remember(tree){mutableStateOf<String?>(null)}
  var copyJob by remember(tree){mutableStateOf<kotlinx.coroutines.Job?>(null)}
  LaunchedEffect(tree,attempt){
@@ -72,10 +72,10 @@ import kotlinx.coroutines.launch
  if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
   Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
   Button(enabled=!copying,onClick={
-   copying=true;progress=0f;copyMessage=null
+   copying=true;copyProgress=0f;copyMessage=null
    copyJob=scope.launch{
     try{
-     withContext(Dispatchers.IO){MapHandle.prepareCopy(context,store,tree){progress=it}}
+     withContext(Dispatchers.IO){MapHandle.prepareCopy(context,store,tree){copyProgress=it}}
      copyMessage=null;attempt++
     }catch(e:CancellationException){copyMessage="Copia annullata";throw e}
      catch(_:Exception){copyMessage="Copia non riuscita: controlla spazio libero e integrità"}
@@ -83,7 +83,7 @@ import kotlinx.coroutines.launch
    }
   },modifier=Modifier.fillMaxWidth()){Text("Prepara copia locale (facoltativo)")}
  }
- if(copying){LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth());TextButton(onClick={copyJob?.cancel()}){Text("Annulla copia")}}
+ if(copying){LinearProgressIndicator(progress={copyProgress},modifier=Modifier.fillMaxWidth());TextButton(onClick={copyJob?.cancel()}){Text("Annulla copia")}}
  copyMessage?.let{Text(it)}
  }
 }
