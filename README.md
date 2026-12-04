@@ -4,7 +4,7 @@ Navigatore offline Android di Archimede Projects.
 
 ## Download
 
-Versione 0.2.3 in compilazione: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Revisione finale della nuova home, ricerca dedicata, gestione IME e centratura. Usare 0.2.3 per il collaudo, non la build intermedia 0.2.2.
+Versione 0.2.4 in compilazione: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Importazione libreria privata verificata da cartella o ZIP completo tramite selettore Android, mappa senza logo e footer tecnico. Non eliminare sorgente prima del collaudo offline e backup.
 
 - [Scarica DriveNav 0.2.1 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/tag/v0.2.1) (mappa con copia locale e dedup verificati)
 - [Scarica DriveNav 0.2.0 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/download/v0.2.0/DriveNav-0.2.0-test.apk) (mappa non riuscita nel test dispositivo)
@@ -36,3 +36,6 @@ La versione 0.1.0 rileva cartelle e file candidati per nome ed estensione; non v
 - [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)
 - [ROADMAP.md](ROADMAP.md)
 - [Architettura](docs/architecture.md)
+
+## Libreria gestita (0.2.4)
+Impostazioni > Installa libreria esistente (riutilizza copia mappa quando possibile) oppure Importa ZIP da Drive o file. Richiede ZIP unico con directory DriveNav/ e manifest. I due ZIP separati di GitHub vanno prima estratti nella stessa cartella, quindi importati come libreria esistente. Google Drive deve contenere il pacchetto, e il provider Android può usare spazio temporaneo. Dopo verifica offline e backup, la cartella sorgente può essere rimossa manualmente. Nessuna eliminazione automatica, APK separata.

@@ -29,6 +29,13 @@ internal class MapHandle(val fd:ParcelFileDescriptor?,val header:PmtilesHeader,v
   private fun cached(context:Context,e:DataEntry)=File(File(context.noBackupFilesDir,"offline-maps"),e.sha+".pmtiles")
   fun open(context:Context,store:LibraryStore,tree:Uri):MapHandle {
    val e=entry(store,tree)
+   val managed=store.managedRoot(tree)
+   if(managed!=null){
+    val file=File(managed,"maps/italy.pmtiles")
+    require(file.isFile && file.length()==e.bytes)
+    val h=PmtilesHeader.read(file)
+    return MapHandle(null,h,LocalMapArchive("italy",file.absolutePath,catalogInfo(h,e.bytes)),"Libreria installata")
+   }
    val copy=cached(context,e)
    if(copy.isFile && copy.length()==e.bytes){
     val h=try{PmtilesHeader.read(copy)}catch(_:Exception){throw MapAccessError("M08 · Copia locale non valida")}

@@ -18,7 +18,8 @@ internal class CityCatalog(private val context:Context,private val store:Library
   val e=DataVerifier(store,tree).entries().single{it.folder=="cities" && it.name=="IT.sqlite"}
   require(e.bytes<=96L*1024*1024)
   val dir=File(context.cacheDir,"city-catalog");check(dir.mkdirs()||dir.isDirectory)
-  val target=File(dir,e.sha+".sqlite")
+  val target=store.managedRoot(tree)?.let{File(it,"cities/IT.sqlite")} ?: File(dir,e.sha+".sqlite")
+  if(store.isManaged(tree))require(target.isFile && target.length()==e.bytes)
   if(!target.isFile || target.length()!=e.bytes){
    val temp=File.createTempFile("city-",".tmp",dir)
    try {

@@ -59,6 +59,30 @@ class MainActivity:ComponentActivity(){
  var target by remember{mutableStateOf<CityResult?>(null)}
  var camera by remember{mutableStateOf<CameraPosition?>(null)}
  val scope=rememberCoroutineScope()
+ val context=LocalContext.current
+ var importing by remember{mutableStateOf(false)}
+ var importProgress by remember{mutableFloatStateOf(0f)}
+ var importMessage by remember{mutableStateOf<String?>(null)}
+ var importJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
+ var showCredit by rememberSaveable{mutableStateOf(true)}
+ LaunchedEffect(Unit){delay(6500);showCredit=false}
+ fun importLibrary(source:android.net.Uri,zip:Boolean){
+  if(importing || verifying)return
+  importing=true;importProgress=0f;importMessage="Preparazione libreria…"
+  importJob=scope.launch{
+   try{
+    val installer=LibraryInstaller(context,store)
+    val root=withContext(Dispatchers.IO){
+     val progress:(String,Float)->Unit={label,value->importMessage=label;importProgress=value}
+     if(zip)installer.fromZip(source,progress) else installer.fromFolder(source,progress)
+    }
+    uri=store.activateManaged(root);revision++;importMessage="Libreria installata e verificata. Prova mappa e ricerca in modalità aereo prima di rimuovere i file originali."
+   }catch(e:CancellationException){importMessage="Importazione annullata. Dati precedenti conservati.";throw e}
+   catch(e:Exception){importMessage="Importazione non riuscita: "+(e.message?.take(160)?:"controlla spazio e pacchetto")+". Dati precedenti conservati."}
+   finally{importing=false}
+  }
+ }
+ val zipPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){file->if(file!=null)importLibrary(file,true)}
  val dark=when(theme){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){ selected ->
   if(selected!=null){
@@ -75,7 +99,7 @@ class MainActivity:ComponentActivity(){
  }
  val selected=uri
  val connected=selected!=null && status!=null && status?.error==null
- BackHandler(screen!="map"){screen="map"}
+ BackHandler(screen!="map"){if(!importing)screen="map"}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
   Scaffold(contentWindowInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)){padding->
@@ -87,7 +111,7 @@ class MainActivity:ComponentActivity(){
      Column(body.padding(16.dp)){Text("Libreria non disponibile");Button(onClick={screen="settings"}){Text("Impostazioni")}}
     }
     "settings"->Column(body){
-     TopAppBar(title={Text("Impostazioni")},navigationIcon={TextButton(onClick={screen="map"},modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
+     TopAppBar(title={Text("Impostazioni")},navigationIcon={TextButton(onClick={screen="map"},enabled=!importing,modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
      Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
       Text("Libreria cartografica",style=MaterialTheme.typography.titleLarge)
       Card(Modifier.fillMaxWidth()){
@@ -95,12 +119,25 @@ class MainActivity:ComponentActivity(){
         Text(status?.label ?: if(uri==null)"Nessuna cartella selezionata" else "Lettura cartella…",style=MaterialTheme.typography.titleMedium)
         Text(uri?.let{store.readablePath(it)} ?: "Collega la cartella DriveNav estratta sul dispositivo.")
         if(connected)Text("Collegata · Accesso in lettura")
-        Button(onClick={picker.launch(uri)},enabled=!verifying,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(uri==null)"Collega cartella" else "Cambia cartella")}
-        OutlinedButton(onClick={revision++},enabled=uri!=null&&!busy&&!verifying,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Aggiorna libreria")}
+        Button(onClick={picker.launch(uri?.takeUnless{store.isManaged(it)})},enabled=!verifying&&!importing,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(uri==null)"Collega cartella" else "Cambia cartella")}
+        OutlinedButton(onClick={revision++},enabled=uri!=null&&!busy&&!verifying&&!importing,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Aggiorna libreria")}
        }
       }
+      Text("Installazione offline",style=MaterialTheme.typography.titleLarge)
+      if(connected && selected!=null && !store.isManaged(selected)){
+       Text("Importa i dati già presenti senza riscaricarli. La mappa privata già verificata viene riutilizzata se possibile. Serve spazio temporaneo per i file mancanti.")
+       Button(onClick={importLibrary(selected,false)},enabled=!importing&&!verifying,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Installa libreria esistente")}
+      }
+      OutlinedButton(onClick={zipPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},enabled=!importing&&!verifying,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Importa ZIP da Drive o file")}
+      Text("Scegli il pacchetto Italia completo dal selettore Android. La libreria viene conservata nella memoria privata dell'app; non è inclusa nell'APK. Non eliminare la sorgente fino a verifica offline.",style=MaterialTheme.typography.bodySmall)
+      if(importing){
+       if(importProgress<0f)LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator(progress={importProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
+       TextButton(onClick={importJob?.cancel()}){Text("Annulla importazione")}
+      }
+      importMessage?.let{Text(it)}
+      if(store.isManaged(selected))Text("Libreria privata attiva. Non cancellare i dati dell'app; conserva un backup esterno o su Drive.",color=MaterialTheme.colorScheme.primary)
       if(connected && selected!=null){
-       OutlinedButton(enabled=!verifying,onClick={
+       OutlinedButton(enabled=!verifying&&!importing,onClick={
         verifying=true;verifyProgress=0f;verifyText="Verifica manifest…"
         verifyJob=scope.launch{
          try{
@@ -135,7 +172,10 @@ class MainActivity:ComponentActivity(){
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
        listOf("light" to "Chiaro","dark" to "Scuro","auto" to "Auto").forEach{(key,label)->FilterChip(selected=theme==key,onClick={theme=key;store.setTheme(key)},label={Text(label)},modifier=Modifier.heightIn(min=48.dp))}
       }
-      Text("DriveNav · Fiesta Night 0.2.3",style=MaterialTheme.typography.titleMedium)
+      HorizontalDivider()
+      Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
+      Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
+      Text("DriveNav · Fiesta Night 0.2.4",style=MaterialTheme.typography.titleMedium)
       Text("Anteprima offline. GPS, indirizzi, itinerari e guida vocale non ancora attivi. Nessun accesso generale alla memoria né rete. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
@@ -151,7 +191,12 @@ class MainActivity:ComponentActivity(){
      }
      if(connected && selected!=null){
       key(selected,revision){
-       OfflineMapPanel(store,selected,dark,target,Modifier.weight(1f).fillMaxWidth(),camera,{camera=it})
+       Box(Modifier.weight(1f).fillMaxWidth()){
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it})
+        if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
+         Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
+        }
+       }
       }
       target?.let{item->
        Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){

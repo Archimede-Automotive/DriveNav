@@ -22,6 +22,10 @@ internal class DataVerifier(private val store:LibraryStore,private val tree:Uri)
    while(true){val k=input.read(buf);if(k<0)break;require(b.size()+k<=1024*1024);b.write(buf,0,k)}
    b.toString("UTF-8")
   }
+  return parseManifest(data)
+ }
+ companion object {
+ fun parseManifest(data:String):List<DataEntry>{
   val json=JSONObject(data);require(json.getString("scope")=="IT")
   val arr=json.getJSONArray("files");require(arr.length() in 1..1000)
   val result=(0 until arr.length()).mapNotNull{ i ->
@@ -36,6 +40,7 @@ internal class DataVerifier(private val store:LibraryStore,private val tree:Uri)
   require(result.map{it.folder+"/"+it.name}.distinct().size==result.size)
   require(result.any{it.folder=="maps" && it.name=="italy.pmtiles"} && result.any{it.folder=="cities" && it.name=="IT.sqlite"})
   return result
+ }
  }
  suspend fun check(e:DataEntry,progress:(Long)->Unit={}) {
   val digest=MessageDigest.getInstance("SHA-256");var total=0L

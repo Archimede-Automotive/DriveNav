@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
    copyJob=scope.launch{
     try{
      withContext(Dispatchers.IO){MapHandle.prepareCopy(context,store,tree){progress=it}}
-     copyMessage="Copia locale verificata";attempt++
+     copyMessage=null;attempt++
     }catch(e:CancellationException){copyMessage="Copia annullata";throw e}
      catch(_:Exception){copyMessage="Copia non riuscita: controlla spazio libero e integrità"}
     finally{copying=false}
@@ -83,7 +83,7 @@ import kotlinx.coroutines.launch
  val view=remember{
   MapLibre.getInstance(context)
   MapLibre.setConnected(false)
-  MapView(context,MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply{onCreate(null)}
+  MapView(context,MapLibreMapOptions.createFromAttributes(context).textureMode(true).logoEnabled(false).attributionEnabled(false)).apply{onCreate(null)}
  }
  DisposableEffect(view,lifecycle){
   var started=false;var resumed=false;var disposed=false
@@ -119,6 +119,5 @@ import kotlinx.coroutines.launch
   }
   if(failed)Text("Errore di rendering: verifica compatibilità del file e del provider.",color=MaterialTheme.colorScheme.error)
   else if(!ready)Text("Caricamento mappa locale…")
-  Text(handle.mode+" · © OpenStreetMap contributors",style=MaterialTheme.typography.bodySmall)
  }
 }
