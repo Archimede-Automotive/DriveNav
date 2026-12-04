@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="DriveHome synthetic fixture">
+ <node id="1" lat="44.0" lon="11.0" version="1"><tag k="addr:street" v="Via Prova"/><tag k="addr:housenumber" v="15"/><tag k="addr:city" v="Testville"/><tag k="addr:postcode" v="12345"/></node>
+ <node id="2" lat="44.001" lon="11.001" version="1"><tag k="shop" v="supermarket"/><tag k="brand" v="Test Coop"/><tag k="name" v="Test Coop"/></node>
+ <way id="3" version="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="residential"/><tag k="name" v="Via Prova"/></way>
+</osm>
