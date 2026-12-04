@@ -1,0 +1,3 @@
+# Architettura autonoma proposta
+
+ID com.archimede.drivenav, namespace indipendente, Kotlin/Compose, MapLibre, BRouter, SQLite FTS4. Separare UI launcher e media dal navigatore conservando snapshot e test. Nessun filtro HOME. SAF ACTION_OPEN_DOCUMENT_TREE con grant persistente minimo, accesso read-only dove compatibile, staging privato verificato per SQLite/BRouter e mappe quando necessario. Preferiti AES-GCM AndroidKeyStore privato, export/import esplicito, niente chiavi condivise. Rimuovere dipendenze online non necessarie solo dopo analisi regressioni. Nessuna nuova permission senza consenso. CI separata con lint, unit test, controllo manifest e firma dedicata; nessun APK finché non verificato.
