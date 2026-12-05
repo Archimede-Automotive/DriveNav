@@ -88,4 +88,4 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed maneuver and roundabout test: BRouter hints, next maneuver distance, adaptive zoom. Device validation pending; lane guidance, speed limits, maneuver voice and toll prices not yet available." --prerelease
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed UX and arrival test: active route overview, timed recenter, continuous end dialog, confirmed arrival and local Italian announcement. Physical validation pending. Lane guidance, speed limits and full maneuver voice not yet available." --prerelease

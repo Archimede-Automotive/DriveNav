@@ -17,6 +17,15 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
+import android.os.SystemClock
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 private data class CockpitColors(val panel:Color,val line:Color,val text:Color,val secondary:Color,val accent:Color,val warning:Color)
 private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(0xFF344458),Color(0xFFF5F8FC),Color(0xFFB7C7DA),Color(0xFF80C0FF),Color(0xFFFFCF85))
@@ -61,7 +70,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  }
 }
 
-@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,onEnd:()->Unit,onRecalculate:()->Unit){
+@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,overview:Boolean,onOverview:()->Unit,onEnd:()->Unit,onRecalculate:()->Unit){
  val c=cockpit(dark)
  val valid=state==ProgressState.ON_ROUTE&&progress!=null
  // Even with a stationary fix, the wall clock advances. Never subtract elapsed wall time
@@ -108,6 +117,10 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
      }
     }
    }
+   if(!overview)OutlinedButton(onClick=onOverview,modifier=Modifier.padding(horizontal=16.dp).fillMaxWidth().heightIn(min=48.dp),border=BorderStroke(1.dp,c.line),colors=ButtonDefaults.outlinedButtonColors(contentColor=c.accent)){
+    Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,modifier=Modifier.size(20.dp));Spacer(Modifier.width(8.dp));Text("Sommario")
+   }else Text("Panoramica itinerario",color=c.accent,style=MaterialTheme.typography.labelLarge,modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp))
+   Spacer(Modifier.height(6.dp))
    if(!valid&&progress!=null)Text("Ultima stima valida · non aggiornata",color=c.warning,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.labelMedium)
    if(rerouting)LinearProgressIndicator(Modifier.fillMaxWidth())
    if(error!=null&&!rerouting&&state==ProgressState.OFF_ROUTE){Text(error,modifier=Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.bodySmall);TextButton(onClick=onRecalculate){Text("Riprova")}}
@@ -121,19 +134,60 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  }
 }
 
-@Composable internal fun EndRouteDialog(destination:String,onContinue:()->Unit,onEnd:()->Unit){
- var remaining by remember{mutableIntStateOf(5)}
+@Composable internal fun EndRouteDialog(destination:String,progress:RouteProgress?,dark:Boolean,onCancel:()->Unit,onEnd:()->Unit){
+ val c=cockpit(dark)
+ val lifecycle=LocalLifecycleOwner.current.lifecycle
+ val cancel by rememberUpdatedState(onCancel)
  val end by rememberUpdatedState(onEnd)
- LaunchedEffect(Unit){repeat(5){delay(1000);remaining--};end()}
- AlertDialog(onDismissRequest=onContinue,title={Text("Terminare il percorso?")},
-  text={Text("Termine automatico tra "+remaining+" s. Il GPS resta attivo.")},
-  confirmButton={
-   Box(Modifier.size(84.dp),contentAlignment=Alignment.Center){
-    CircularProgressIndicator(progress={remaining/5f},modifier=Modifier.fillMaxSize(),strokeWidth=3.dp,color=MaterialTheme.colorScheme.error)
-    TextButton(onClick=onEnd,modifier=Modifier.heightIn(min=48.dp),contentPadding=PaddingValues(0.dp),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Termina")}
+ var finished by remember{mutableStateOf(false)}
+ val deadline=remember{SystemClock.elapsedRealtime()+EndCountdown.DURATION}
+ var remaining by remember{mutableLongStateOf(EndCountdown.DURATION)}
+ fun close(terminate:Boolean){if(!finished){finished=true;if(terminate)end() else cancel()}}
+ DisposableEffect(lifecycle){
+  val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_PAUSE)close(false)}
+  lifecycle.addObserver(observer)
+  onDispose{lifecycle.removeObserver(observer)}
+ }
+ LaunchedEffect(deadline){
+  while(!finished){
+   remaining=EndCountdown.remaining(deadline,SystemClock.elapsedRealtime())
+   if(remaining==0L){close(true);break}
+   withFrameNanos{}
+  }
+ }
+ Dialog(onDismissRequest={close(false)}){
+  Surface(color=c.panel,contentColor=c.text,shape=RoundedCornerShape(28.dp),shadowElevation=12.dp,modifier=Modifier.fillMaxWidth()){
+   Column(Modifier.padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
+    Box(Modifier.size(96.dp),contentAlignment=Alignment.Center){
+     CircularProgressIndicator(progress={remaining.toFloat()/EndCountdown.DURATION.toFloat()},modifier=Modifier.fillMaxSize(),color=Color(0xFFF06470),trackColor=c.line,strokeWidth=4.dp)
+     Column(horizontalAlignment=Alignment.CenterHorizontally){
+      Text(EndCountdown.seconds(remaining).toString(),fontSize=34.sp,fontWeight=FontWeight.Bold)
+      Text("secondi",color=c.secondary,style=MaterialTheme.typography.labelMedium)
+     }
+    }
+    Text("Termina navigazione?",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+    Text(listOfNotNull(destination.takeIf{it.isNotBlank()},progress?.let{distance(it.metres)+" rimanenti"}).joinToString(" · "),color=c.secondary,style=MaterialTheme.typography.bodyMedium)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+     Button(onClick={close(false)},modifier=Modifier.weight(1f).heightIn(min=56.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=c.line,contentColor=c.text),contentPadding=PaddingValues(horizontal=8.dp,vertical=8.dp)){Text("Annulla")}
+     Button(onClick={close(true)},modifier=Modifier.weight(1f).heightIn(min=56.dp),shape=RoundedCornerShape(16.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFF06470),contentColor=Color(0xFF211015)),contentPadding=PaddingValues(horizontal=8.dp,vertical=8.dp)){Text("Termina")}
+    }
    }
-  },
-  dismissButton={TextButton(onClick=onContinue,modifier=Modifier.heightIn(min=48.dp)){Text("Annulla")}})
+  }
+ }
+}
+
+@Composable internal fun ArrivalBanner(notice:ArrivalNotice,dark:Boolean,modifier:Modifier=Modifier){
+ val c=cockpit(dark)
+ val reveal=remember(notice){Animatable(0f)}
+ LaunchedEffect(notice){reveal.animateTo(1f,tween(260))}
+ Surface(modifier.graphicsLayer{alpha=reveal.value;scaleX=0.96f+0.04f*reveal.value;scaleY=scaleX},color=c.panel,contentColor=c.text,shape=RoundedCornerShape(22.dp),shadowElevation=8.dp){
+  Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+   Box(Modifier.size(48.dp).background(Color(0xFF20483A),CircleShape),contentAlignment=Alignment.Center){
+    Icon(painterResource(R.drawable.ic_nav_arrived),contentDescription=null,tint=Color(0xFF86E7B5),modifier=Modifier.size(28.dp))
+   }
+   Column{Text(notice.title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold);Text(notice.destination,color=c.secondary,style=MaterialTheme.typography.bodyMedium)}
+  }
+ }
 }
 
 private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){

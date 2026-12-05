@@ -15,6 +15,8 @@ internal class RouteSession:ViewModel(){
  val routePartial=mutableStateOf(false)
  val routeJob=mutableStateOf<Job?>(null)
  val routeFollowing=mutableStateOf(false)
+ val overview=mutableStateOf(false)
+ val arrivalNotice=mutableStateOf<ArrivalNotice?>(null)
  val routeProgress=mutableStateOf<RouteProgress?>(null)
  val progressState=mutableStateOf(ProgressState.WAITING)
  var trackedPreview:RoutePreview?=null

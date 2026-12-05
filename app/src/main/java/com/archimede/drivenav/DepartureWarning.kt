@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-@Composable internal fun rememberDepartureVoice(context:Context): (()->Unit)?{
+@Composable internal fun rememberOfflineVoice(context:Context): ((String)->Unit)?{
  var tts by remember{mutableStateOf<TextToSpeech?>(null)}
  var ready by remember{mutableStateOf(false)}
  DisposableEffect(context){
@@ -21,11 +21,11 @@ import java.util.Locale
   onDispose{ready=false;tts=null;engine.stop();engine.shutdown()}
  }
  val engine=tts
- return if(ready&&engine!=null){{ 
+ return if(ready&&engine!=null){{ message:String-> 
   // Only an already-installed Italian offline voice. No download/network request.
   runCatching{
    val local=engine.voices?.firstOrNull{it.locale.language==Locale.ITALIAN.language&&!it.isNetworkConnectionRequired}
-   if(local!=null && engine.setVoice(local)==TextToSpeech.SUCCESS)engine.speak("Controlla i fari e allaccia le cinture.",TextToSpeech.QUEUE_FLUSH,null,"departure")
+   if(local!=null && engine.setVoice(local)==TextToSpeech.SUCCESS)engine.speak(message,TextToSpeech.QUEUE_FLUSH,null,"drivenav-notice")
   }
   Unit
  }} else null
