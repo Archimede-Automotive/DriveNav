@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},onGestureEnd:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={},progress:RouteProgress?=null,showZoomButtons:Boolean=false,maneuver:ManeuverAhead?=null,overview:Boolean=false) {
+@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},onGestureEnd:()->Unit={},onMapTap:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={},progress:RouteProgress?=null,showZoomButtons:Boolean=false,maneuver:ManeuverAhead?=null,overview:Boolean=false) {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var attempt by remember(tree){mutableIntStateOf(0)}
@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
  Column(modifier){
  if(failure!=null)Text(failure.code,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(16.dp))
  else if(h==null)CircularProgressIndicator()
- else key(h,dark){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,onGestureEnd,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective,progress,showZoomButtons,maneuver,overview){nativeFailed=true}}
+ else key(h){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,onGestureEnd,onMapTap,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective,progress,showZoomButtons,maneuver,overview){nativeFailed=true}}
  if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
   Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
   Button(enabled=!copying,onClick={
@@ -87,12 +87,13 @@ import kotlinx.coroutines.launch
  copyMessage?.let{Text(it)}
  }
 }
-@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,onGestureEnd:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,progress:RouteProgress?,showZoomButtons:Boolean,maneuver:ManeuverAhead?,overview:Boolean,onFailure:()->Unit){
+@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,onGestureEnd:()->Unit,onMapTap:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,progress:RouteProgress?,showZoomButtons:Boolean,maneuver:ManeuverAhead?,overview:Boolean,onFailure:()->Unit){
  val context=LocalContext.current
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  val cameraCallback by rememberUpdatedState(onCamera)
  val gestureCallback by rememberUpdatedState(onGesture)
  val gestureEndCallback by rememberUpdatedState(onGestureEnd)
+ val tapCallback by rememberUpdatedState(onMapTap)
  var style by remember{mutableStateOf<Style?>(null)}
  var bearing by remember{mutableFloatStateOf(initialCamera?.bearing?.toFloat()?:0f)}
  var lastRecenter by remember{mutableIntStateOf(-1)}
@@ -137,10 +138,18 @@ import kotlinx.coroutines.launch
    if(initialCamera!=null)m.moveCamera(CameraUpdateFactory.newCameraPosition(initialCamera))
    else if(target!=null)m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(target.lat,target.lon),12.0))
    else m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(handle.header.centerLat,handle.header.centerLon),handle.header.centerZoom.toDouble()))
+   m.addOnMapClickListener{tapCallback();false}
    var userGesture=false
    m.addOnCameraIdleListener{if(userGesture){userGesture=false;gestureEndCallback()};if(!animating){bearing=m.cameraPosition.bearing.toFloat();cameraCallback(m.cameraPosition)}}
    m.addOnCameraMoveStartedListener{reason->if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){userGesture=true;gestureCallback()}}
-   m.setStyle(Style.Builder().fromJson(offlineStyle(listOf(handle.archive),dark))){s->if(!disposed){
+  }}
+  onDispose{disposed=true;lifecycle.removeObserver(observer);stop();view.onDestroy()}
+ }
+ DisposableEffect(map,dark){
+  val m=map
+  var obsolete=false
+  if(m!=null){ready=false;style=null
+   m.setStyle(Style.Builder().fromJson(offlineStyle(listOf(handle.archive),dark))){s->if(!obsolete){
     s.addImage("drivenav-arrow-icon",directionBitmap())
     s.addSource(GeoJsonSource("gps-direction","{\"type\":\"FeatureCollection\",\"features\":[]}"))
     s.addLayer(SymbolLayer("drivenav-arrow","gps-direction").withProperties(
@@ -155,8 +164,8 @@ import kotlinx.coroutines.launch
      PropertyFactory.iconAllowOverlap(true),PropertyFactory.iconIgnorePlacement(true)))
     style=s;ready=true
    }}
-  }}
-  onDispose{disposed=true;lifecycle.removeObserver(observer);stop();view.onDestroy()}
+  }
+  onDispose{obsolete=true}
  }
  LaunchedEffect(style,routes,chosenRoute,routeFollowing,progress){
   fun geo(list:List<Pair<Int,RoutePreview>>):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
@@ -290,8 +299,7 @@ import kotlinx.coroutines.launch
     }
     FilledTonalButton(onClick=onPerspective,enabled=ready,modifier=Modifier.size(56.dp),contentPadding=PaddingValues(0.dp)){Text(if(perspective)"3D" else "2D")}
    }
-   if(routeFollowing&&(!following||overview||gps.fix==null))FilledTonalButton(onClick={if(!overview)manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).heightIn(min=56.dp)){Icon(painterResource(R.drawable.ic_nav_locate),contentDescription=null,modifier=Modifier.size(22.dp));Spacer(Modifier.width(6.dp));Text("Ricentra")}
-   else if(!routeFollowing)FilledTonalIconButton(onClick={manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(following&&gps.fix!=null)Color(0xFF1968BE) else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(following&&gps.fix!=null)Color.White else MaterialTheme.colorScheme.onSurfaceVariant)){
+   if(!routeFollowing)FilledTonalIconButton(onClick={manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(following&&gps.fix!=null)Color(0xFF1968BE) else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(following&&gps.fix!=null)Color.White else MaterialTheme.colorScheme.onSurfaceVariant)){
     Icon(painterResource(R.drawable.ic_nav_locate),contentDescription=if(routeFollowing)"Ricentra" else "Localizzami",modifier=Modifier.size(28.dp))
    }
    Column(Modifier.align(Alignment.BottomStart).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){

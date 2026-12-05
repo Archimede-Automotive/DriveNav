@@ -82,6 +82,7 @@ class MainActivity:ComponentActivity(){
  var overview by session.overview
  var arrivalNotice by session.arrivalNotice
  var gestureActive by remember{mutableStateOf(false)}
+ var showDrivingControls by remember{mutableStateOf(false)}
  var lastReroute by remember{mutableLongStateOf(-60_000L)}
  var headingUp by remember{mutableStateOf(store.headingUp())}
  var autoZoom by remember{mutableStateOf(store.autoZoom())}
@@ -120,18 +121,19 @@ class MainActivity:ComponentActivity(){
    progressState=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.WAITING
   }else{deviation=DeviationEvidence();routeProgress=match;progressState=ProgressState.ON_ROUTE}
  }
- LaunchedEffect(routeFollowing,following,overview,gestureTick,gestureActive,screen,endDialog){
-  if(routeFollowing&&!following&&!gestureActive&&screen=="map"&&gpsEnabled&&!endDialog){
-   delay(if(overview)10_000L else 8_000L);overview=false;following=true;recenter++
+ LaunchedEffect(routeFollowing,following,overview,gestureTick,gestureActive,screen,endDialog,showDrivingControls){
+  if(routeFollowing&&!gestureActive&&screen=="map"&&!endDialog&&(showDrivingControls||!following||overview)){
+   delay(10_000L);showDrivingControls=false;overview=false;if(!following&&gpsEnabled){following=true;recenter++}
   }
  }
- fun showOverview(){if(routeFollowing){gestureActive=false;overview=true;following=false;gestureTick++}}
+ fun showControls(){if(routeFollowing){showDrivingControls=true;gestureTick++}}
+ fun showOverview(){if(routeFollowing){showControls();gestureActive=false;overview=true;following=false;gestureTick++}}
  fun locate(){
-  overview=false;gestureActive=false;gpsEnabled=true;store.setGpsEnabled(true);following=true;recenter++
+  overview=false;gestureActive=false;showDrivingControls=false;gpsEnabled=true;store.setGpsEnabled(true);following=true;recenter++
   gpsPermission=preciseGpsAllowed(context)
   if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
  }
- fun clearRoute(){pendingRoute=false;endDialog=false;overview=false;gestureActive=false;arrivalNotice=null;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false;routeProgress=null;progressState=ProgressState.WAITING;session.trackedPreview=null}
+ fun clearRoute(){pendingRoute=false;endDialog=false;overview=false;gestureActive=false;showDrivingControls=false;arrivalNotice=null;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false;routeProgress=null;progressState=ProgressState.WAITING;session.trackedPreview=null}
  fun calculateRoute(){
   val destination=target?:return
   val from=gps.fix
@@ -160,7 +162,7 @@ class MainActivity:ComponentActivity(){
   if(routes.isEmpty())return
   // Starting the selected first result cancels only the optional comparisons.
   routeGeneration++;routeJob?.cancel();routeBusy=false
-  routes=listOf(routes[chosen]);chosen=0;routeFollowing=true;overview=false;following=true;arrivalNotice=null;recenter++;lastReroute=-60_000L
+  routes=listOf(routes[chosen]);chosen=0;routeFollowing=true;overview=false;showDrivingControls=false;following=true;arrivalNotice=null;recenter++;lastReroute=-60_000L
   if(reminder){departurePulse++;voice?.invoke("Controlla i fari e allaccia le cinture.")}
  }
  fun reroute(){
@@ -238,7 +240,8 @@ class MainActivity:ComponentActivity(){
   }
  }
  val zipPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){file->if(file!=null)importLibrary(file,true)}
- val dark=when(theme){"dark"->true;"light"->false;else->isSystemInDarkTheme()}
+ val solar=rememberSolarSchedule(gps.fix,gpsEnabled)
+ val dark=SolarTheme.dark(theme,solar.now,solar.day,isSystemInDarkTheme())
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){ selected ->
   if(selected!=null){
    runCatching{store.select(selected)}.onSuccess{uri=selected;revision++;error=null;target=null;camera=null}.onFailure{error="Accesso persistente non disponibile. Riprova con una cartella locale."}
@@ -265,7 +268,7 @@ class MainActivity:ComponentActivity(){
    val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
    when(screen){
     "search"->if(selected!=null && connected){
-     SearchScreen(store,selected,body,{screen="map"}){item->clearRoute();target=item;following=false;camera=null;screen="map";calculateRoute()}
+     SearchScreen(store,selected,body,gps.fix?.let{RoutePoint(it.lat,it.lon)},{screen="map"}){item->clearRoute();target=item;following=false;camera=null;screen="map";calculateRoute()}
     }else{
      Column(body.padding(16.dp)){Text("Libreria non disponibile");Button(onClick={screen="settings"}){Text("Impostazioni")}}
     }
@@ -344,11 +347,12 @@ class MainActivity:ComponentActivity(){
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
        listOf("light" to "Chiaro","dark" to "Scuro","auto" to "Auto").forEach{(key,label)->FilterChip(selected=theme==key,onClick={theme=key;store.setTheme(key)},label={Text(label)},modifier=Modifier.heightIn(min=48.dp))}
       }
+      if(theme=="auto")Text(solar.description(),style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.8",style=MaterialTheme.typography.titleMedium)
-      Text("Anteprima offline con posizione e velocità GPS. Anteprima itinerari offline con confronto. Indirizzi, tariffari, svolte, rerouting e guida vocale ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
+      Text("DriveNav · Fiesta Night 0.3.9",style=MaterialTheme.typography.titleMedium)
+      Text("Navigazione offline con svolte visive, ricerca avanzata Nord Italia e ricalcolo. Tariffari, limiti, corsie e guida vocale delle manovre ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
     else->Column(body){
@@ -358,7 +362,7 @@ class MainActivity:ComponentActivity(){
       Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).heightIn(min=56.dp).clickable(enabled=connected){screen="search"}){
        Column(Modifier.padding(horizontal=16.dp,vertical=9.dp)){
         Text("Dove vuoi andare?",style=MaterialTheme.typography.titleMedium)
-        Text("Cerca città o comune",style=MaterialTheme.typography.bodySmall)
+        Text("Cerca indirizzo, città o luogo",style=MaterialTheme.typography.bodySmall)
        }
       }
       FilledTonalIconButton(onClick={screen="settings"},modifier=Modifier.size(56.dp)){Icon(painterResource(R.drawable.ic_nav_settings),contentDescription="Impostazioni",modifier=Modifier.size(26.dp))}
@@ -366,7 +370,7 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;gestureTick++},onGestureEnd={gestureActive=false;gestureTick++},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress,showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview)
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress,showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview)
         arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
         if(routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))
         if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
@@ -377,7 +381,7 @@ class MainActivity:ComponentActivity(){
       if(routes.isNotEmpty()&&!routeFollowing){
        RouteChoicePanel(routes,chosen,{chosen=it},{startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,routeBusy,Modifier.fillMaxWidth().weight(if(routes.size>=3)1f else 0.85f))
       }else if(routeFollowing){
-       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,overview,{showOverview()},{endDialog=true},{reroute()})
+       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,overview,showDrivingControls||overview||!following,{showControls()},{locate()},{showOverview()},{endDialog=true},{reroute()})
       }else target?.let{item->
        Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -410,7 +414,7 @@ class MainActivity:ComponentActivity(){
 }
 
 @OptIn(ExperimentalMaterial3Api::class,androidx.compose.ui.ExperimentalComposeUiApi::class)
-@Composable private fun SearchScreen(store:LibraryStore,tree:android.net.Uri,modifier:Modifier,onBack:()->Unit,onSelect:(CityResult)->Unit){
+@Composable private fun SearchScreen(store:LibraryStore,tree:android.net.Uri,modifier:Modifier,origin:RoutePoint?,onBack:()->Unit,onSelect:(CityResult)->Unit){
  val context=LocalContext.current
  val keyboard=LocalSoftwareKeyboardController.current
  val focus=LocalFocusManager.current
@@ -420,18 +424,31 @@ class MainActivity:ComponentActivity(){
  var busy by remember{mutableStateOf(false)}
  var error by remember{mutableStateOf<String?>(null)}
  var submitted by remember{mutableIntStateOf(0)}
+ val index=remember(tree){NorthSearchIndex(context,store,tree)}
+ var indexReady by remember(tree){mutableStateOf(index.ready())}
+ var preparing by remember{mutableStateOf(false)}
+ var prepProgress by remember{mutableFloatStateOf(0f)}
+ var prepError by remember{mutableStateOf<String?>(null)}
+ var prepJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
+ val prepScope=rememberCoroutineScope()
+ var filter by rememberSaveable{mutableStateOf(SearchFilter.ALL)}
+ val queryOrigin=remember{origin}
  val q=query.trim()
  fun submit(){keyboard?.hide();focus.clearFocus();submitted++}
  LaunchedEffect(Unit){requester.requestFocus()}
- LaunchedEffect(tree,q,submitted){
+ LaunchedEffect(tree,q,submitted,indexReady,filter){
   results=emptyList();error=null;busy=false
   if(q.length<2)return@LaunchedEffect
   busy=true
   try{
    delay(250)
-   val found=withContext(Dispatchers.IO){CityCatalog(context,store,tree).search(q)}
+   val found=withContext(Dispatchers.IO){
+    val cities=if(filter==SearchFilter.ALL||filter==SearchFilter.CITIES)CityCatalog(context,store,tree).search(q) else emptyList()
+    val details=if(indexReady&&filter!=SearchFilter.CITIES)index.search(q,queryOrigin,filter) else emptyList()
+    SearchPolicy.merge(cities,details,q)
+   }
    results=found
-   if(found.isEmpty())error="Nessuna località trovata"
+   if(found.isEmpty())error=if(indexReady)"Nessun risultato trovato" else "Nessuna località trovata. Attiva la ricerca avanzata per vie e attività."
   }catch(e:CancellationException){throw e}
    catch(_:Exception){error="Catalogo non disponibile. Controlla la libreria nelle impostazioni."}
   finally{busy=false}
@@ -440,20 +457,42 @@ class MainActivity:ComponentActivity(){
   Row(Modifier.fillMaxWidth().padding(8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
    TextButton(onClick={keyboard?.hide();focus.clearFocus();onBack()},modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}
    OutlinedTextField(value=query,onValueChange={query=it;results=emptyList();error=null},singleLine=true,
-    placeholder={Text("Città o comune")},modifier=Modifier.weight(1f).focusRequester(requester),
+    placeholder={Text("Via, civico, città o attività")},modifier=Modifier.weight(1f).focusRequester(requester),
     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={submit()}),
     trailingIcon={if(query.isNotEmpty())TextButton(onClick={query="";requester.requestFocus()},modifier=Modifier.size(48.dp)){Text("×")}})
   }
-  Text("Città e comuni · Offline",style=MaterialTheme.typography.labelLarge,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp))
+  if(indexReady){
+   Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+    SearchFilter.entries.forEach{item->FilterChip(selected=filter==item,onClick={filter=item},label={Text(item.label)},modifier=Modifier.weight(1f),)}
+   }
+   Text("Indirizzi e attività: Nord Italia · Offline",style=MaterialTheme.typography.labelMedium,modifier=Modifier.padding(horizontal=12.dp))
+  }else{
+   Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp)){
+    Text("Città: tutta Italia. Vie, civici e attività: Nord Italia.",style=MaterialTheme.typography.bodySmall)
+    if(preparing){
+     LinearProgressIndicator(progress={prepProgress},modifier=Modifier.fillMaxWidth())
+     TextButton(onClick={prepJob?.cancel()}){Text("Annulla preparazione")}
+    }else OutlinedButton(onClick={
+     keyboard?.hide();focus.clearFocus();preparing=true;prepError=null;prepProgress=0f
+     prepJob=prepScope.launch{
+      try{withContext(Dispatchers.IO){index.prepare{value->prepProgress=value}};indexReady=true}
+      catch(e:CancellationException){throw e}
+      catch(e:Exception){prepError=e.message?.takeIf{it.startsWith("Spazio")||it.startsWith("Indice")} ?: "Indice non compatibile o non leggibile. Verifica la libreria."}
+      finally{preparing=false}
+     }
+    },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Attiva vie e attività · circa 980 MB")}
+    prepError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
+   }
+  }
   if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
   LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)){
-   if(q.length<2)item{Text("Digita almeno due caratteri per trovare una località.",modifier=Modifier.padding(16.dp))}
+   if(q.length<2)item{Text("Digita almeno due caratteri. Ad esempio: Via Roma 12 Modena.",modifier=Modifier.padding(16.dp))}
    if(!busy && error!=null)item{Text(error.orEmpty(),modifier=Modifier.padding(16.dp))}
-   items(results,key={it.id}){item->
+   items(results,key={it.kind+":"+it.id}){item->
     ListItem(modifier=Modifier.fillMaxWidth().heightIn(min=64.dp).clickable{
       keyboard?.hide();focus.clearFocus();onSelect(item)
      },headlineContent={Text(item.name,style=MaterialTheme.typography.titleMedium)},
-     supportingContent={Text(if(results.count{it.name==item.name&&it.context==item.context}>1)CityDedup.label(item,results).removePrefix(item.name+" · ") else item.context)},
+     supportingContent={Text((when(item.kind){"ADDRESS"->"Indirizzo · ";"STREET"->"Via · ";"POI"->"Attività · ";else->""})+if(results.count{it.name==item.name&&it.context==item.context}>1)CityDedup.label(item,results).removePrefix(item.name+" · ") else item.context)},
      trailingContent={Text("›",style=MaterialTheme.typography.headlineSmall)})
     HorizontalDivider()
    }

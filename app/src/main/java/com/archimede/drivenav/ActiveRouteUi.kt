@@ -1,6 +1,7 @@
 package com.archimede.drivenav
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,7 +71,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  }
 }
 
-@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,overview:Boolean,onOverview:()->Unit,onEnd:()->Unit,onRecalculate:()->Unit){
+@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,overview:Boolean,controls:Boolean,onControls:()->Unit,onRecenter:()->Unit,onOverview:()->Unit,onEnd:()->Unit,onRecalculate:()->Unit){
  val c=cockpit(dark)
  val valid=state==ProgressState.ON_ROUTE&&progress!=null
  // Even with a stationary fix, the wall clock advances. Never subtract elapsed wall time
@@ -82,55 +83,32 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  val eta=progress?.let{(if(valid)clock else lastValidClock).plusSeconds(it.seconds.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))} ?: "—"
  val time=progress?.let{duration(it.seconds)} ?: "—"
  val km=progress?.let{distance(it.metres)} ?: "—"
- Surface(color=c.panel,contentColor=c.text,shape=RoundedCornerShape(topStart=24.dp,topEnd=24.dp),shadowElevation=8.dp,modifier=Modifier.fillMaxWidth()){
+
+ Surface(color=c.panel,contentColor=c.text,shape=RoundedCornerShape(topStart=22.dp,topEnd=22.dp),shadowElevation=8.dp,modifier=Modifier.fillMaxWidth()){
   Column{
    Box(Modifier.fillMaxWidth().height(3.dp).background(c.accent))
-   BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp)){
-    val wide=maxWidth>=600.dp
-    val narrow=maxWidth<320.dp
-    if(wide){
-     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(20.dp)){
-      Column(Modifier.weight(1.2f)){
-       Text(time,fontSize=36.sp,fontWeight=FontWeight.Bold,color=c.accent)
-       Text("Tempo residuo",style=MaterialTheme.typography.labelMedium,color=c.secondary)
-      }
-      Metric(km,"Distanza residua",c,Modifier.weight(1f))
-      Metric(eta,"Arrivo stimato",c,Modifier.weight(1f))
-      Text(destination,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
-      StopButton(c,onEnd)
-     }
-    }else{
-     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-      Row(verticalAlignment=Alignment.CenterVertically){
-       Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=c.secondary,modifier=Modifier.size(18.dp))
-       Spacer(Modifier.width(6.dp))
-       Text(destination,modifier=Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,color=c.secondary,maxLines=1,overflow=TextOverflow.Ellipsis)
-       StopButton(c,onEnd)
-      }
-      Text(time,fontSize=if(narrow)32.sp else 40.sp,lineHeight=if(narrow)38.sp else 46.sp,fontWeight=FontWeight.Bold,color=c.accent)
-      Text("Tempo residuo",color=c.secondary,style=MaterialTheme.typography.labelMedium)
-      HorizontalDivider(color=c.line)
-      Row(Modifier.fillMaxWidth().padding(top=3.dp,bottom=3.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)){
-       Metric(km,"Distanza residua",c,Modifier.weight(1f))
-       Metric(eta,"Arrivo stimato",c,Modifier.weight(1f))
-      }
-     }
+   Column(Modifier.fillMaxWidth().clickable(onClickLabel="Mostra comandi navigazione",onClick=onControls).padding(horizontal=14.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+    Row(verticalAlignment=Alignment.CenterVertically){Text(destination,modifier=Modifier.weight(1f),color=c.secondary,style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+     if(!controls)Text("⌃",color=c.secondary,fontSize=20.sp)
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+     Column(Modifier.weight(1.3f)){Text(time,fontSize=26.sp,lineHeight=29.sp,fontWeight=FontWeight.Bold,color=c.accent);Text("Tempo residuo",style=MaterialTheme.typography.labelSmall,color=c.secondary)}
+     Column(Modifier.weight(1f)){Text(km,fontSize=20.sp,fontWeight=FontWeight.SemiBold);Text("Distanza",style=MaterialTheme.typography.labelSmall,color=c.secondary)}
+     Column(Modifier.weight(.85f)){Text(eta,fontSize=20.sp,fontWeight=FontWeight.SemiBold);Text("Arrivo",style=MaterialTheme.typography.labelSmall,color=c.secondary)}
     }
    }
-   if(!overview)OutlinedButton(onClick=onOverview,modifier=Modifier.padding(horizontal=16.dp).fillMaxWidth().heightIn(min=48.dp),border=BorderStroke(1.dp,c.line),colors=ButtonDefaults.outlinedButtonColors(contentColor=c.accent)){
-    Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,modifier=Modifier.size(20.dp));Spacer(Modifier.width(8.dp));Text("Sommario")
-   }else Text("Panoramica itinerario",color=c.accent,style=MaterialTheme.typography.labelLarge,modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp))
-   Spacer(Modifier.height(6.dp))
-   if(!valid&&progress!=null)Text("Ultima stima valida · non aggiornata",color=c.warning,modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.labelMedium)
+   if(controls){
+    HorizontalDivider(color=c.line)
+    Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+     Button(onClick=onRecenter,modifier=Modifier.weight(1f).heightIn(min=56.dp),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(4.dp),colors=ButtonDefaults.buttonColors(containerColor=c.line,contentColor=c.text)){Text("Ricentra")}
+     Button(onClick=onOverview,enabled=!overview,modifier=Modifier.weight(1f).heightIn(min=56.dp),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(4.dp),colors=ButtonDefaults.buttonColors(containerColor=c.line,contentColor=c.text)){Text("Sommario")}
+     Button(onClick=onEnd,modifier=Modifier.weight(1f).heightIn(min=56.dp),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(4.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFF06470),contentColor=Color(0xFF211015))){Text("Termina")}
+    }
+   }
+   if(!valid&&progress!=null)Text("Ultima stima valida · non aggiornata",color=c.warning,modifier=Modifier.padding(horizontal=14.dp,vertical=4.dp),style=MaterialTheme.typography.labelSmall)
    if(rerouting)LinearProgressIndicator(Modifier.fillMaxWidth())
-   if(error!=null&&!rerouting&&state==ProgressState.OFF_ROUTE){Text(error,modifier=Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.bodySmall);TextButton(onClick=onRecalculate){Text("Riprova")}}
+   if(error!=null&&!rerouting&&state==ProgressState.OFF_ROUTE){Text(error,modifier=Modifier.padding(horizontal=14.dp),style=MaterialTheme.typography.bodySmall);TextButton(onClick=onRecalculate){Text("Riprova")}}
   }
- }
-}
-
-@Composable private fun StopButton(c:CockpitColors,onEnd:()->Unit){
- OutlinedIconButton(onClick=onEnd,modifier=Modifier.size(48.dp),border=BorderStroke(1.dp,c.line),colors=IconButtonDefaults.outlinedIconButtonColors(contentColor=c.text)){
-  Icon(painterResource(R.drawable.ic_nav_close),contentDescription="Termina percorso",modifier=Modifier.size(24.dp))
  }
 }
 
