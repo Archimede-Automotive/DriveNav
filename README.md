@@ -4,7 +4,7 @@ Navigatore offline Android di Archimede Projects.
 
 ## Download
 
-Versione 0.3.6 in compilazione: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Scelta itinerari, risultato progressivo, ricalcolo automatico e avviso partenza. Svolte, limiti e corsie non ancora disponibili.
+Versione 0.3.7 — collaudo manovre e rotatorie: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Le APK firmate vengono pubblicate automaticamente nelle Releases dopo i controlli CI; collaudo su dispositivo ancora necessario.
 
 - [DriveNav 0.3.3 — ultima versione collaudata parzialmente](https://github.com/archimede-projects/DriveNav/releases/tag/v0.3.3)
 
@@ -41,3 +41,6 @@ La versione 0.1.0 rileva cartelle e file candidati per nome ed estensione; non v
 
 ## Libreria gestita (0.2.4)
 Impostazioni > Installa libreria esistente (riutilizza copia mappa quando possibile) oppure Importa ZIP da Drive o file. Richiede ZIP unico con directory DriveNav/ e manifest. I due ZIP separati di GitHub vanno prima estratti nella stessa cartella, quindi importati come libreria esistente. Google Drive deve contenere il pacchetto, e il provider Android può usare spazio temporaneo. Dopo verifica offline e backup, la cartella sorgente può essere rimossa manualmente. Nessuna eliminazione automatica, APK separata.
+
+## Pubblicazione APK di test
+Le versioni autorizzate su main vengono pubblicate automaticamente dopo CI e verifica della firma permanente. [Releases](https://github.com/archimede-projects/DriveNav/releases). Le precedenti versioni restano disponibili. 0.3.7 introduce manovre e rotatorie da collaudare, non ancora validate su strada.

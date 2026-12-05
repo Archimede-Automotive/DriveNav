@@ -5,6 +5,7 @@ import android.net.Uri
 import btools.mapaccess.PhysicalFile
 import btools.router.RoutingContext
 import btools.router.RoutingEngine
+import btools.router.DriveNavHints
 import btools.router.RoutingParamCollector
 import java.io.File
 import java.util.concurrent.Executors
@@ -26,7 +27,8 @@ internal class DriveRouter(private val context:Context,private val store:Library
   p=set(p,"avoid_motorways",prefs.motorway.toString())
   p=set(p,"avoid_unpaved",prefs.unpaved.toString())
   p=set(p,"vmax","130")
-  p=p.replace("---context:way","assign drivenav_shortest = "+short+"\nassign drivenav_avoid_ferry = "+prefs.ferry+"\nassign processUnusedTags = true\n\n---context:way")
+  p=set(p,"turnInstructionMode","3")
+  p=p.replace("---context:way","assign drivenav_shortest = "+short+"\nassign drivenav_avoid_ferry = "+prefs.ferry+"\nassign processUnusedTags = true\nassign turnInstructionRoundabouts = true\n\n---context:way")
   require(p.contains("else if is_avoided_motorway then 10"))
   p=p.replace("else if is_avoided_motorway then 10","else if is_avoided_motorway then 10000\n  else if and drivenav_avoid_ferry route=ferry then 10000")
   val file=File(dir,"route-"+short+"-"+prefs.hashCode()+".brf")
@@ -73,7 +75,8 @@ internal class DriveRouter(private val context:Context,private val store:Library
       if(route.any{!it.valid()}){partial=true;return}
       val (paid,complete)=tags(t.aggregateMessages(),t.distance)
       if(p.toll&&paid){partial=true;return}
-      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time}),paid,complete,if(short)"distance" else "time"))
+      val hints=DriveNavHints.read(t).mapNotNull{h->runCatching{RouteManeuver(h.index,h.endIndex,ManeuverKind.valueOf(h.kind),h.exit)}.getOrNull()}
+      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time},hints),paid,complete,if(short)"distance" else "time"))
      }finally{active.compareAndSet(e,null)}
     }
     run(if(single)shortOnly else false,prefs)

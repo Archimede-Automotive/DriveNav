@@ -18,6 +18,7 @@ internal class RouteProgressTracker(private val route:RoutePreview){
   val x=MotionPolicy.interpolateAngle(a.lon,b.lon,1.0).let{MotionPolicy.interpolateAngle(0.0,it-a.lon,1.0)}*111195.0*cos(Math.toRadians((a.lat+b.lat)/2))
   return hypot(x,y)
  }
+ fun maneuver(progress:RouteProgress?):ManeuverAhead?=progress?.let{ManeuverPolicy.next(route.maneuvers,cumulative,it.along)}
  fun match(fix:GpsFix,previous:RouteProgress?):RouteProgress?{
   if(points.size<2 || cumulative.last()<=0 || !fix.accuracy.isFinite() || fix.accuracy !in 0.1f..35f)return null
   if(previous!=null&&fix.elapsedNanos<=previous.elapsedNanos)return previous
