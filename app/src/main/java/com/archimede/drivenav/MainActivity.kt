@@ -114,7 +114,7 @@ class MainActivity:ComponentActivity(){
  val maneuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null)tracker?.maneuver(routeProgress) else null
  val guidance=remember(activePreview){VoiceGuidance()}
  LaunchedEffect(activePreview,maneuver,gps.fix,voice.ready,voice.busy,voiceEnabled,voiceVolume,screen,routeBusy,endDialog){
-  if(routeFollowing&&screen=="map"&&voiceEnabled&&voice.ready&&!voice.busy&&!routeBusy&&!endDialog&&progressState==ProgressState.ON_ROUTE&&routeProgress?.elapsedNanos==gps.fix?.elapsedNanos){
+  if(routeFollowing&&session.trackedPreview===activePreview&&screen=="map"&&voiceEnabled&&voice.ready&&!voice.busy&&!routeBusy&&!endDialog&&progressState==ProgressState.ON_ROUTE&&routeProgress?.elapsedNanos==gps.fix?.elapsedNanos){
    guidance.candidate(maneuver,gps.fix?.speed)?.let{if(voice.speak(it.text,voiceVolume))guidance.mark(it)}
   }
  }
@@ -179,7 +179,7 @@ class MainActivity:ComponentActivity(){
   val tree=uri?:return
   if(!routeFollowing||routeBusy||from.accuracy>25f)return
   lastReroute=SystemClock.elapsedRealtime()
-  if(voiceEnabled)voice.speak("Ricalcolo del percorso.",voiceVolume,true)
+  if(voiceEnabled&&routeError==null)voice.speak("Ricalcolo del percorso.",voiceVolume,true)
   val previous=routes.getOrNull(chosen)?.route
   val prefs=if(previous!=null && !previous.paid && previous.tagsComplete)routePrefs.copy(toll=true) else routePrefs
   val generation=++routeGeneration

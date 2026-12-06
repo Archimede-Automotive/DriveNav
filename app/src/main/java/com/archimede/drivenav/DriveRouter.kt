@@ -75,7 +75,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
       if(route.any{!it.valid()}){partial=true;return}
       val (paid,complete)=tags(t.aggregateMessages(),t.distance)
       if(p.toll&&paid){partial=true;return}
-      val hints=DriveNavHints.read(t).mapNotNull{h->runCatching{RouteManeuver(h.index,h.endIndex,ManeuverKind.valueOf(h.kind),h.exit,h.clockwise,roundaboutExitAngle(route,h.index,h.endIndex))}.getOrNull()}
+      val hints=DriveNavHints.read(t).mapNotNull{h->runCatching{RouteManeuver(h.index,h.endIndex,ManeuverKind.valueOf(h.kind),h.exit,roundaboutClockwise(route,h.index,h.endIndex,h.clockwise),roundaboutExitAngle(route,h.index,h.endIndex))}.getOrNull()}
       candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time},hints),paid,complete,if(short)"distance" else "time"))
      }finally{active.compareAndSet(e,null)}
     }
@@ -100,4 +100,14 @@ internal class DriveRouter(private val context:Context,private val store:Library
 private fun roundaboutExitAngle(points:List<RoutePoint>,start:Int,end:Int):Float{
  if(start<=0||end>=points.lastIndex||end<=start)return Float.NaN
  return MotionPolicy.interpolateAngle(0.0,RouteGeometry.bearing(points[end],points[end+1])-RouteGeometry.bearing(points[start-1],points[start]),1.0).toFloat()
+}
+
+private fun roundaboutClockwise(points:List<RoutePoint>,start:Int,end:Int,fallback:Boolean):Boolean{
+ if(start<0||end>points.lastIndex||end-start<2)return fallback
+ var turn=0.0
+ for(i in start+1 until end){
+  val a=RouteGeometry.bearing(points[i-1],points[i]);val b=RouteGeometry.bearing(points[i],points[i+1])
+  turn+=MotionPolicy.interpolateAngle(0.0,b-a,1.0)
+ }
+ return if(kotlin.math.abs(turn)>10)turn>0 else fallback
 }

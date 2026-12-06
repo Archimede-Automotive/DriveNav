@@ -22,8 +22,10 @@ internal class OfflineVoice(context:Context){
  private var serial=0
  private var active:String?=null
  private var closed=false
- var ready by mutableStateOf(false);private set
- var busy by mutableStateOf(false);private set
+ var ready by mutableStateOf(false)
+  private set
+ var busy by mutableStateOf(false)
+  private set
  private val timeout=Runnable{stop()}
  init{
   engine=TextToSpeech(context.applicationContext){status->handler.post{
@@ -45,7 +47,8 @@ internal class OfflineVoice(context:Context){
   val t=engine?:return false
   if(!ready||closed||volume<=0f||(!interrupt&&busy))return false
   if(busy)stop()
-  val request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setOnAudioFocusChangeListener({change->if(change<0)stop()},handler).build()
+  val requestSerial=serial+1
+  val request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setOnAudioFocusChangeListener({change->if(change<0&&serial==requestSerial)stop()},handler).build()
   if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false
   focus=request
   val id="drivenav-"+(++serial);active=id;busy=true
