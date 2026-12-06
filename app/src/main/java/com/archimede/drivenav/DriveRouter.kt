@@ -75,8 +75,9 @@ internal class DriveRouter(private val context:Context,private val store:Library
       if(route.any{!it.valid()}){partial=true;return}
       val (paid,complete)=tags(t.aggregateMessages(),t.distance)
       if(p.toll&&paid){partial=true;return}
-      val hints=DriveNavHints.read(t).mapNotNull{h->runCatching{RouteManeuver(h.index,h.endIndex,ManeuverKind.valueOf(h.kind),h.exit,roundaboutClockwise(route,h.index,h.endIndex,h.clockwise),roundaboutExitAngle(route,h.index,h.endIndex))}.getOrNull()}
-      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time},hints),paid,complete,if(short)"distance" else "time"))
+      val linkTags=DriveNavHints.linkTags(t)
+      val hints=DriveNavHints.read(t).mapNotNull{h->runCatching{RouteManeuver(h.index,h.endIndex,ManeuverKind.valueOf(h.kind),h.exit,roundaboutClockwise(route,h.index,h.endIndex,h.clockwise),roundaboutExitAngle(route,h.index,h.endIndex),motorwayExit(linkTags,h.index))}.getOrNull()}
+      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time},hints,linkTags.map{RoadIntelligence.limit(it)}),paid,complete,if(short)"distance" else "time"))
      }finally{active.compareAndSet(e,null)}
     }
     run(if(single)shortOnly else false,prefs)
@@ -110,4 +111,10 @@ private fun roundaboutClockwise(points:List<RoutePoint>,start:Int,end:Int,fallba
   turn+=MotionPolicy.interpolateAngle(0.0,b-a,1.0)
  }
  return if(kotlin.math.abs(turn)>10)turn>0 else fallback
+}
+
+private fun motorwayExit(tags:List<String?>,index:Int):Boolean{
+ val before=tags.getOrNull(index-1).orEmpty().split(' ')
+ val after=tags.getOrNull(index).orEmpty().split(' ')
+ return "highway=motorway" in before && "highway=motorway_link" in after
 }

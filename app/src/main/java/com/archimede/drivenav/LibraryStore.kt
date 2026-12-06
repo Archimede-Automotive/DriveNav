@@ -29,6 +29,8 @@ internal class LibraryStore(context: Context) {
  }
  fun routePrefs()=RoutePrefs(prefs.getBoolean("avoidToll",false),prefs.getBoolean("avoidMotorway",false),prefs.getBoolean("avoidFerry",false),prefs.getBoolean("avoidUnpaved",false))
  fun setRoutePrefs(p:RoutePrefs){prefs.edit().putBoolean("avoidToll",p.toll).putBoolean("avoidMotorway",p.motorway).putBoolean("avoidFerry",p.ferry).putBoolean("avoidUnpaved",p.unpaved).apply()}
+ fun speedWarning()=prefs.getBoolean("speedWarning",false)
+ fun setSpeedWarning(value:Boolean){prefs.edit().putBoolean("speedWarning",value).apply()}
  fun voiceEnabled()=prefs.getBoolean("voiceGuidance",true)
  fun setVoiceEnabled(value:Boolean){prefs.edit().putBoolean("voiceGuidance",value).apply()}
  fun voiceVolume()=prefs.getFloat("voiceVolume",0.85f).coerceIn(0f,1f)

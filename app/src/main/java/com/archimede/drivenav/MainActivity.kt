@@ -94,6 +94,7 @@ class MainActivity:ComponentActivity(){
  val voice=rememberOfflineVoice(context)
  var voiceEnabled by remember{mutableStateOf(store.voiceEnabled())}
  var voiceVolume by remember{mutableFloatStateOf(store.voiceVolume())}
+ var speedWarningEnabled by remember{mutableStateOf(store.speedWarning())}
  var gpsEnabled by rememberSaveable{mutableStateOf(store.gpsEnabled(preciseGpsAllowed(context)))}
  var pendingRoute by remember{mutableStateOf(false)}
  var gestureTick by remember{mutableIntStateOf(0)}
@@ -106,12 +107,21 @@ class MainActivity:ComponentActivity(){
   else{gpsEnabled=false;store.setGpsEnabled(false);pendingRoute=false;routeError="Posizione precisa non autorizzata."}
  }
  val gps=rememberGps(gpsEnabled,gpsPermission)
+ val latestFix by rememberUpdatedState(gps.fix)
  val activePreview=if(routeFollowing)routes.getOrNull(chosen)?.route?.preview else null
  var routeProgress by session.routeProgress
  var progressState by session.progressState
  val tracker=remember(activePreview){activePreview?.let{RouteProgressTracker(it)}}
  var deviation by remember(activePreview){mutableStateOf(DeviationEvidence())}
- val maneuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null)tracker?.maneuver(routeProgress) else null
+ val rawManeuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null&&session.trackedPreview===activePreview)tracker?.maneuver(routeProgress) else null
+ var exitInfo by remember(activePreview,rawManeuver?.hint?.index){mutableStateOf<HighwayExit?>(null)}
+ val maneuver=rawManeuver?.let{it.copy(hint=it.hint.copy(highway=exitInfo))}
+ val roadLimit=if(progressState==ProgressState.ON_ROUTE&&session.trackedPreview===activePreview&&routeProgress?.elapsedNanos==gps.fix?.elapsedNanos)tracker?.limit(routeProgress)else null
+ val speedWarning=remember(activePreview,speedWarningEnabled){SpeedWarning()}
+ LaunchedEffect(roadLimit,gps.fix,speedWarningEnabled,voiceEnabled){
+  val fix=gps.fix
+  if(speedWarningEnabled&&voiceEnabled&&fix!=null&&speedWarning.observe(roadLimit,gps.kmh,fix.elapsedNanos)&&!voice.busy)voice.speak("Limite di velocità superato.",voiceVolume)
+ }
  val guidance=remember(activePreview){VoiceGuidance()}
  LaunchedEffect(activePreview,maneuver,gps.fix,voice.ready,voice.busy,voiceEnabled,voiceVolume,screen,routeBusy,endDialog){
   if(routeFollowing&&session.trackedPreview===activePreview&&screen=="map"&&voiceEnabled&&voice.ready&&!voice.busy&&!routeBusy&&!endDialog&&progressState==ProgressState.ON_ROUTE&&routeProgress?.elapsedNanos==gps.fix?.elapsedNanos){
@@ -123,10 +133,11 @@ class MainActivity:ComponentActivity(){
   val t=tracker?:return@LaunchedEffect
   val fix=gps.fix
   if(screen!="map"||fix==null||fix.accuracy>35f){deviation=DeviationEvidence();progressState=ProgressState.WAITING;return@LaunchedEffect}
-  val match=withContext(Dispatchers.Default){t.match(fix,routeProgress)}
+  val previousProgress=routeProgress
+  val (match,clear)=withContext(Dispatchers.Default){val m=t.match(fix,previousProgress);m to (m==null&&t.clearDeviation(fix,previousProgress))}
   if(match==null){
-   deviation=deviation.observe(fix.elapsedNanos,fix.accuracy)
-   progressState=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.WAITING
+   deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
+   progressState=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
   }else{deviation=DeviationEvidence();routeProgress=match;progressState=ProgressState.ON_ROUTE}
  }
  LaunchedEffect(routeFollowing,following,overview,gestureTick,gestureActive,screen,endDialog,showDrivingControls){
@@ -188,14 +199,21 @@ class MainActivity:ComponentActivity(){
    try{
     val result=DriveRouter(context.applicationContext,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),prefs,single=true,shortOnly=previous?.origin=="distance")
     if(generation==routeGeneration && routeFollowing){
-     if(result.choices.isNotEmpty()){routeProgress=null;progressState=ProgressState.WAITING;routes=listOf(result.choices.first());chosen=0;routePartial=result.partial;routeError=null}
-     else routeError="Ricalcolo non riuscito · nuovo tentativo automatico"
+     val choice=result.choices.firstOrNull()
+     val recent=GpsPolicy.fresh(latestFix,SystemClock.elapsedRealtimeNanos())
+     val newPreview=choice?.route?.preview
+     val validated=if(newPreview!=null&&recent!=null)withContext(Dispatchers.Default){RouteProgressTracker(newPreview).match(recent,null)}else null
+     if(generation==routeGeneration&&routeFollowing){
+      if(choice!=null&&newPreview!=null&&validated!=null&&latestFix?.elapsedNanos?.let{it-validated.elapsedNanos in 0L..1_500_000_000L}==true){
+       session.trackedPreview=newPreview;routeProgress=validated;progressState=ProgressState.ON_ROUTE;routes=listOf(choice);chosen=0;routePartial=result.partial;routeError=null
+      }else if(progressState!=ProgressState.ON_ROUTE)routeError="Nuovo percorso non ancora agganciato · riprovo"
+     }
     }
    }finally{if(generation==routeGeneration)routeBusy=false}
   }
  }
  LaunchedEffect(routeFollowing,progressState,gps.fix,routeBusy,endDialog){
-  if(routeFollowing && !endDialog && progressState==ProgressState.OFF_ROUTE && !routeBusy && SystemClock.elapsedRealtime()-lastReroute>=30_000L)reroute()
+  if(routeFollowing && !endDialog && progressState==ProgressState.OFF_ROUTE && !routeBusy && SystemClock.elapsedRealtime()-lastReroute>=10_000L)reroute()
  }
  fun endRoute(){clearRoute();target=null;following=gpsEnabled;recenter++}
  var arrivalEvidence by remember(activePreview){mutableStateOf(ArrivalEvidence())}
@@ -341,6 +359,7 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Itinerari",style=MaterialTheme.typography.titleLarge)
       RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
+      ListItem(headlineContent={Text("Avviso vocale limite velocità")},supportingContent={Text("Solo limiti cartografici non approssimati")},trailingContent={Switch(checked=speedWarningEnabled,onCheckedChange={speedWarningEnabled=it;store.setSpeedWarning(it)})})
       ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice.ready)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice.stop()})})
       Text("Volume voce · "+(voiceVolume*100).toInt()+"%")
       Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice.stop()})
@@ -383,7 +402,7 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING)
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it})
         arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
         if(routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))
         if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){

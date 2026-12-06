@@ -15,6 +15,16 @@ public final class DriveNavHints {
       this.index=index; this.endIndex=endIndex; this.exit=exit; this.kind=kind; this.clockwise=clockwise;
     }
   }
+  /** Incoming link metadata; keep segment indices aligned with route points. */
+  public static List<String> linkTags(OsmTrack track){
+    List<String> result=new ArrayList<>();
+    if(track==null || track.nodes==null)return result;
+    for(int i=1;i<track.nodes.size();i++){
+      MessageData m=track.nodes.get(i).message;
+      result.add(m==null?null:m.wayKeyValues);
+    }
+    return result;
+  }
   public static List<Hint> read(OsmTrack track) {
     List<Hint> result=new ArrayList<>();
     if(track==null || track.nodes==null) return result;

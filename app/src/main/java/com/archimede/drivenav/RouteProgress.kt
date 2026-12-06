@@ -3,12 +3,31 @@ package com.archimede.drivenav
 import kotlin.math.*
 
 internal data class RouteProgress(val segment:Int,val fraction:Double,val along:Double,val point:RoutePoint,val metres:Int,val seconds:Int,val elapsedNanos:Long)
-internal enum class ProgressState { WAITING, ON_ROUTE, OFF_ROUTE }
+internal enum class ProgressState { WAITING, VERIFYING, ON_ROUTE, OFF_ROUTE }
 
 /** Conservative projection onto the chosen polyline, not a general road-network map matcher. */
 internal class RouteProgressTracker(private val route:RoutePreview){
  private val points=route.points
- private val cumulative=RouteGeometry(points).cumulative
+ private val geometry=RouteGeometry(points)
+ private val cumulative=geometry.cumulative
+ private fun startSegment(distance:Double):Int{
+  var lo=0;var hi=cumulative.lastIndex
+  while(lo+1<hi){val mid=(lo+hi)/2;if(cumulative[mid]<distance)lo=mid else hi=mid}
+  return lo
+ }
+ fun limit(progress:RouteProgress?):RoadLimit?=progress?.let{route.roadLimits.getOrNull(it.segment)}
+ fun clearDeviation(fix:GpsFix,previous:RouteProgress?):Boolean{
+  if(fix.accuracy>12f||GpsPolicy.kmh(fix)?.let{it>=70}!=true||MotionPolicy.measuredBearing(fix)==null||points.size<2)return false
+  val low=(previous?.along?.minus(80)?:0.0).coerceAtLeast(0.0)
+  val high=(previous?.along?.plus(1800)?:1800.0).coerceAtMost(geometry.length)
+  val origin=RoutePoint(fix.lat,fix.lon)
+  for(i in startSegment(low) until points.lastIndex){
+   if(cumulative[i]>high)break
+   val a=points[i];val z=points[i+1];val len=RouteGeometry.distance(a,z)
+   if(RouteGeometry.distance(origin,a)<=len+55&&distanceToSegment(origin,a,z)<=55)return false
+  }
+  return true
+ }
  private val times=route.nodeTimes.takeIf{t->t.size==points.size && t.size>=2 && t.all{it.isFinite()} && t.last()>t.first() && t.indices.drop(1).all{t[it]>=t[it-1]}}
  fun maneuver(progress:RouteProgress?):ManeuverAhead?=progress?.let{ManeuverPolicy.next(route.maneuvers,cumulative,it.along)}
  fun match(fix:GpsFix,previous:RouteProgress?):RouteProgress?{
@@ -25,7 +44,7 @@ internal class RouteProgressTracker(private val route:RoutePreview){
   fun local(p:RoutePoint):Pair<Double,Double> = MotionPolicy.interpolateAngle(0.0,p.lon-origin.lon,1.0)*lonScale to (p.lat-origin.lat)*111195.0
   var best:RouteProgress?=null
   var score=Double.POSITIVE_INFINITY
-  for(i in 0 until points.lastIndex){
+  for(i in startSegment(low) until points.lastIndex){
    if(cumulative[i+1]<low)continue
    if(cumulative[i]>high)break
    val length=cumulative[i+1]-cumulative[i]
@@ -39,9 +58,9 @@ internal class RouteProgressTracker(private val route:RoutePreview){
    val error=hypot(ax+fraction*dx,ay+fraction*dy)
    if(error>tolerance)continue
    val delta=heading?.let{abs(MotionPolicy.interpolateAngle(0.0,Math.toDegrees(atan2(dx,dy))-it,1.0))}?:0.0
-   if(heading!=null&&length>5&&delta>100)continue
+   if(heading!=null&&delta>100)continue
    // Prefer proximity and direction, then continuity at crossings.
-   val candidateScore=error+delta/12.0+(previous?.let{abs(along-(it.along+speed*age))*0.13}?:along*0.003)
+   val candidateScore=error+delta/8.0+(previous?.let{abs(along-(it.along+speed*age))*0.05}?:along*0.003)
    if(candidateScore>=score)continue
    val p=RoutePoint(points[i].lat+(points[i+1].lat-points[i].lat)*fraction,MotionPolicy.interpolateAngle(points[i].lon,points[i+1].lon,fraction))
    val remainingFraction=(1-along/cumulative.last()).coerceIn(0.0,1.0)
@@ -63,4 +82,13 @@ internal fun RoutePreview.remainingPoints(progress:RouteProgress?):List<RoutePoi
  if(progress.segment !in 0 until points.lastIndex)return points
  if(progress.metres==0)return emptyList()
  return listOf(progress.point)+points.subList(progress.segment+1,points.size)
+}
+
+private fun distanceToSegment(p:RoutePoint,a:RoutePoint,b:RoutePoint):Double{
+ val scale=111195.0*cos(Math.toRadians(p.lat))
+ fun x(q:RoutePoint)=MotionPolicy.interpolateAngle(0.0,q.lon-p.lon,1.0)*scale
+ fun y(q:RoutePoint)=(q.lat-p.lat)*111195.0
+ val ax=x(a);val ay=y(a);val dx=x(b)-ax;val dy=y(b)-ay;val n=dx*dx+dy*dy
+ val q=if(n>0)(-(ax*dx+ay*dy)/n).coerceIn(0.0,1.0)else 0.0
+ return hypot(ax+q*dx,ay+q*dy)
 }

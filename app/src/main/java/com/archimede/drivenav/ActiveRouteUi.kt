@@ -52,12 +52,13 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
      Column(Modifier.weight(1f)){
       Text(if(maneuver.inside && maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else distance(maneuver.metres),fontSize=30.sp,fontWeight=FontWeight.Bold)
       Text(maneuver.instruction,style=MaterialTheme.typography.titleLarge,color=c.accent,fontWeight=FontWeight.SemiBold)
+      maneuver.hint.highway?.name?.let{Text(it,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)}
      }
     }else{
      Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=if(state==ProgressState.ON_ROUTE)c.accent else c.warning,modifier=Modifier.size(40.dp))
      Column(Modifier.weight(1f)){
-      Text(if(rerouting)"Ricalcolo percorso…" else when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca posizione";ProgressState.OFF_ROUTE->"Fuori percorso"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
-      Text(when(state){ProgressState.ON_ROUTE->"Nessuna manovra disponibile";ProgressState.WAITING->"In attesa di GPS preciso";ProgressState.OFF_ROUTE->"Ricerca automatica di un nuovo itinerario"},style=MaterialTheme.typography.bodySmall,color=c.secondary)
+      Text(if(rerouting)"Ricalcolo percorso…" else when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca posizione";ProgressState.VERIFYING->"Verifica itinerario";ProgressState.OFF_ROUTE->"Fuori percorso"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+      Text(when(state){ProgressState.ON_ROUTE->"Nessuna manovra disponibile";ProgressState.WAITING->"In attesa di GPS preciso";ProgressState.VERIFYING->"Posizione ricevuta · verifica percorso";ProgressState.OFF_ROUTE->"Ricerca automatica di un nuovo itinerario"},style=MaterialTheme.typography.bodySmall,color=c.secondary)
      }
     }
    }

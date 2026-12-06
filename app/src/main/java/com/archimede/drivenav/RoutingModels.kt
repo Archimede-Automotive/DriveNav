@@ -8,7 +8,7 @@ internal data class RoutePoint(val lat:Double,val lon:Double) {
  fun valid()=lat.isFinite()&&lon.isFinite()&&lat in -85.0..85.0&&lon in -180.0..<180.0
 }
 internal data class LocalPlace(val name:String,val country:String,val point:RoutePoint,val population:Long,val context:String=country,val kind:String="",val id:Long=0,val adminKey:String="",val distanceMetres:Int?=null,val searchRank:Int=0)
-internal data class RoutePreview(val points:List<RoutePoint>,val metres:Int,val seconds:Int,val nodeTimes:List<Float> = emptyList(),val maneuvers:List<RouteManeuver> = emptyList())
+internal data class RoutePreview(val points:List<RoutePoint>,val metres:Int,val seconds:Int,val nodeTimes:List<Float> = emptyList(),val maneuvers:List<RouteManeuver> = emptyList(),val roadLimits:List<RoadLimit?> = emptyList())
 internal enum class RouteFailure { INVALID_POINTS, MISSING_SEGMENT, INCOMPATIBLE_SEGMENT, CORRUPT_SEGMENT, NO_ROAD, NO_ROUTE, TIMEOUT, MEMORY, ENGINE }
 internal data class RouteResult(val preview:RoutePreview?=null,val failure:RouteFailure?=null)
 internal object RoutingModels {

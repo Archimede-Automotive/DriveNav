@@ -10,9 +10,9 @@ internal enum class ManeuverKind(val instruction:String){
  EXIT_LEFT("Prendi l'uscita a sinistra"),EXIT_RIGHT("Prendi l'uscita a destra"),
  UTURN("Fai inversione"),ROUNDABOUT("Rotatoria")
 }
-internal data class RouteManeuver(val index:Int,val endIndex:Int,val kind:ManeuverKind,val exit:Int=0,val clockwise:Boolean=false,val exitAngle:Float=Float.NaN)
+internal data class RouteManeuver(val index:Int,val endIndex:Int,val kind:ManeuverKind,val exit:Int=0,val clockwise:Boolean=false,val exitAngle:Float=Float.NaN,val motorwayExit:Boolean=false,val highway:HighwayExit?=null)
 internal data class ManeuverAhead(val hint:RouteManeuver,val metres:Int,val extent:Int,val inside:Boolean,val next:RouteManeuver?=null){
- val instruction:String get()=if(hint.kind==ManeuverKind.ROUNDABOUT){if(hint.exit>0)"Prendi la "+hint.exit+"ª uscita" else "Segui la rotatoria"} else hint.kind.instruction
+ val instruction:String get()=if(hint.kind==ManeuverKind.ROUNDABOUT){if(hint.exit>0)"Prendi la "+hint.exit+"ª uscita" else "Segui la rotatoria"} else hint.highway?.let{if(it.ref!=null)"Prendi l'uscita "+it.ref else "Prendi l'uscita"} ?: hint.kind.instruction
 }
 internal object ManeuverPolicy {
  fun next(hints:List<RouteManeuver>,cumulative:DoubleArray,along:Double):ManeuverAhead?{
