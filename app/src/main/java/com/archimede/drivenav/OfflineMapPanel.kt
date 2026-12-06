@@ -240,7 +240,7 @@ import kotlinx.coroutines.launch
   val s=style?:return@LaunchedEffect
   val route=visualRoute?:return@LaunchedEffect
   val hint=maneuver?.hint?:return@LaunchedEffect
-  if(!hint.motorwayExit)return@LaunchedEffect
+  if(!hint.motorwayExit || hint.kind==ManeuverKind.ROUNDABOUT || hint.kind==ManeuverKind.STRAIGHT)return@LaunchedEffect
   val vertex=route.points.getOrNull(hint.index)?:return@LaunchedEffect
   while(true){
    val ahead=latestManeuver

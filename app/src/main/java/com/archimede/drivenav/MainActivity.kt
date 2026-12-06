@@ -116,11 +116,14 @@ class MainActivity:ComponentActivity(){
  val rawManeuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null&&session.trackedPreview===activePreview)tracker?.maneuver(routeProgress) else null
  var exitInfo by remember(activePreview,rawManeuver?.hint?.index){mutableStateOf<HighwayExit?>(null)}
  val maneuver=rawManeuver?.let{it.copy(hint=it.hint.copy(highway=exitInfo))}
- val roadLimit=if(progressState==ProgressState.ON_ROUTE&&session.trackedPreview===activePreview&&routeProgress?.elapsedNanos==gps.fix?.elapsedNanos)tracker?.limit(routeProgress)else null
+ val roadLimit=if(progressState==ProgressState.ON_ROUTE&&session.trackedPreview===activePreview&&gps.fix!=null)tracker?.limit(routeProgress)else null
  val speedWarning=remember(activePreview,speedWarningEnabled){SpeedWarning()}
- LaunchedEffect(roadLimit,gps.fix,speedWarningEnabled,voiceEnabled){
+ LaunchedEffect(roadLimit,gps.fix,routeProgress?.elapsedNanos,progressState,speedWarningEnabled,voiceEnabled){
   val fix=gps.fix
-  if(speedWarningEnabled&&voiceEnabled&&fix!=null&&speedWarning.observe(roadLimit,gps.kmh,fix.elapsedNanos)&&!voice.busy)voice.speak("Limite di velocità superato.",voiceVolume)
+  if(speedWarningEnabled&&voiceEnabled&&fix!=null){
+   if(progressState!=ProgressState.ON_ROUTE)speedWarning.observe(null,null,fix.elapsedNanos)
+   else if(routeProgress?.elapsedNanos==fix.elapsedNanos&&speedWarning.observe(roadLimit,gps.kmh,fix.elapsedNanos)&&!voice.busy)voice.speak("Limite di velocità superato.",voiceVolume)
+  }
  }
  val guidance=remember(activePreview){VoiceGuidance()}
  LaunchedEffect(activePreview,maneuver,gps.fix,voice.ready,voice.busy,voiceEnabled,voiceVolume,screen,routeBusy,endDialog){
@@ -138,7 +141,12 @@ class MainActivity:ComponentActivity(){
   if(match==null){
    deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
    progressState=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
-  }else{deviation=DeviationEvidence();routeProgress=match;progressState=ProgressState.ON_ROUTE}
+  }else{
+   if(routeFollowing&&routeBusy&&(progressState==ProgressState.OFF_ROUTE||progressState==ProgressState.VERIFYING)){
+    routeGeneration++;routeJob?.cancel();routeBusy=false;routeError=null
+   }
+   deviation=DeviationEvidence();routeProgress=match;progressState=ProgressState.ON_ROUTE
+  }
  }
  LaunchedEffect(routeFollowing,following,overview,gestureTick,gestureActive,screen,endDialog,showDrivingControls){
   if(routeFollowing&&!gestureActive&&screen=="map"&&!endDialog&&(showDrivingControls||!following||overview)){
@@ -200,7 +208,8 @@ class MainActivity:ComponentActivity(){
     val result=DriveRouter(context.applicationContext,store).calculate(tree,RoutePoint(from.lat,from.lon),RoutePoint(destination.lat,destination.lon),prefs,single=true,shortOnly=previous?.origin=="distance")
     if(generation==routeGeneration && routeFollowing){
      val choice=result.choices.firstOrNull()
-     val recent=GpsPolicy.fresh(latestFix,SystemClock.elapsedRealtimeNanos())
+     val now=SystemClock.elapsedRealtimeNanos()
+     val recent=GpsPolicy.fresh(latestFix,now)?.takeIf{now-it.elapsedNanos<=3_000_000_000L}
      val newPreview=choice?.route?.preview
      val validated=if(newPreview!=null&&recent!=null)withContext(Dispatchers.Default){RouteProgressTracker(newPreview).match(recent,null)}else null
      if(generation==routeGeneration&&routeFollowing){
@@ -209,7 +218,7 @@ class MainActivity:ComponentActivity(){
       }else if(progressState!=ProgressState.ON_ROUTE)routeError="Nuovo percorso non ancora agganciato · riprovo"
      }
     }
-   }finally{if(generation==routeGeneration)routeBusy=false}
+   }finally{if(generation==routeGeneration){routeBusy=false;lastReroute=SystemClock.elapsedRealtime()}}
   }
  }
  LaunchedEffect(routeFollowing,progressState,gps.fix,routeBusy,endDialog){

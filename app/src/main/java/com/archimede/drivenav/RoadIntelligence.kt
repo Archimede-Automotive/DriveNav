@@ -10,7 +10,7 @@ internal object RoadIntelligence{
   val direction=if(tags["reversedirection"]=="yes")"maxspeed:backward" else "maxspeed:forward"
   val value=tags[direction]?:tags["maxspeed"]?:return null
   val n=value.toDoubleOrNull()?.takeIf{it.isFinite()&&it%1.0==0.0&&it in 5.0..150.0}?.toInt()?:return null
-  return RoadLimit(n,n in setOf(10,20,30,40,50,60,70,80,90))
+  return RoadLimit(n,n in 5..99 && n%10==0)
  }
 }
 internal class SpeedWarning{
