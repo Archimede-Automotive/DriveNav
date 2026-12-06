@@ -10,14 +10,14 @@ internal enum class ManeuverKind(val instruction:String){
  EXIT_LEFT("Prendi l'uscita a sinistra"),EXIT_RIGHT("Prendi l'uscita a destra"),
  UTURN("Fai inversione"),ROUNDABOUT("Rotatoria")
 }
-internal data class RouteManeuver(val index:Int,val endIndex:Int,val kind:ManeuverKind,val exit:Int=0)
+internal data class RouteManeuver(val index:Int,val endIndex:Int,val kind:ManeuverKind,val exit:Int=0,val clockwise:Boolean=false,val exitAngle:Float=Float.NaN)
 internal data class ManeuverAhead(val hint:RouteManeuver,val metres:Int,val extent:Int,val inside:Boolean,val next:RouteManeuver?=null){
- val instruction:String get()=if(hint.kind==ManeuverKind.ROUNDABOUT)"Prendi la "+hint.exit+"ª uscita" else hint.kind.instruction
+ val instruction:String get()=if(hint.kind==ManeuverKind.ROUNDABOUT){if(hint.exit>0)"Prendi la "+hint.exit+"ª uscita" else "Segui la rotatoria"} else hint.kind.instruction
 }
 internal object ManeuverPolicy {
  fun next(hints:List<RouteManeuver>,cumulative:DoubleArray,along:Double):ManeuverAhead?{
   if(!along.isFinite()||cumulative.size<2)return null
-  val valid=hints.filter{it.index in 0 until cumulative.lastIndex && it.endIndex in it.index..cumulative.lastIndex && (it.kind!=ManeuverKind.ROUNDABOUT||it.exit in 1..30)}.sortedBy{it.index}
+  val valid=hints.filter{it.index in 0 until cumulative.lastIndex && it.endIndex in it.index..cumulative.lastIndex && (it.kind!=ManeuverKind.ROUNDABOUT||it.exit in 0..30)}.sortedBy{it.index}
   val i=valid.indexOfFirst{cumulative[it.endIndex]+8>=along}
   if(i<0)return null
   val h=valid[i]

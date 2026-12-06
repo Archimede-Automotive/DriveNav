@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},onGestureEnd:()->Unit={},onMapTap:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={},progress:RouteProgress?=null,showZoomButtons:Boolean=false,maneuver:ManeuverAhead?=null,overview:Boolean=false) {
+@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},onGestureEnd:()->Unit={},onMapTap:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={},progress:RouteProgress?=null,showZoomButtons:Boolean=false,maneuver:ManeuverAhead?=null,overview:Boolean=false,progressState:ProgressState=ProgressState.WAITING) {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var attempt by remember(tree){mutableIntStateOf(0)}
@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
  Column(modifier){
  if(failure!=null)Text(failure.code,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(16.dp))
  else if(h==null)CircularProgressIndicator()
- else key(h){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,onGestureEnd,onMapTap,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective,progress,showZoomButtons,maneuver,overview){nativeFailed=true}}
+ else key(h){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,onGestureEnd,onMapTap,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective,progress,showZoomButtons,maneuver,overview,progressState){nativeFailed=true}}
  if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
   Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
   Button(enabled=!copying,onClick={
@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
  copyMessage?.let{Text(it)}
  }
 }
-@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,onGestureEnd:()->Unit,onMapTap:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,progress:RouteProgress?,showZoomButtons:Boolean,maneuver:ManeuverAhead?,overview:Boolean,onFailure:()->Unit){
+@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,onGestureEnd:()->Unit,onMapTap:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,progress:RouteProgress?,showZoomButtons:Boolean,maneuver:ManeuverAhead?,overview:Boolean,progressState:ProgressState,onFailure:()->Unit){
  val context=LocalContext.current
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  val cameraCallback by rememberUpdatedState(onCamera)
@@ -106,6 +106,23 @@ import kotlinx.coroutines.launch
  var returnZoom by remember{mutableStateOf<Double?>(null)}
  var rendered by remember{mutableStateOf<GpsFix?>(null)}
  var lastFix by remember{mutableStateOf<GpsFix?>(null)}
+ val visualRoute=routes.getOrNull(chosenRoute).takeIf{routeFollowing}
+ val geometry=remember(visualRoute){visualRoute?.let{RouteGeometry(it.points)}}
+ var visualAlong by remember(visualRoute){mutableStateOf<Double?>(null)}
+ var wasMatched by remember(visualRoute){mutableStateOf(false)}
+ var suffixSegment by remember(style,visualRoute){mutableIntStateOf(-2)}
+ fun drawRemaining(s:Style,along:Double?){
+  val route=visualRoute?:return
+  val sample=along?.let{geometry?.sample(it)}
+  val segment=sample?.segment?:-1
+  if(suffixSegment!=segment){
+   val suffix=if(sample==null)route.points else route.points.subList(segment+1,route.points.size)
+   s.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(routeLineGeoJson(suffix,0))
+   suffixSegment=segment
+  }
+  val lead=if(sample!=null&&sample.along<(geometry?.length?:0.0))listOf(sample.point,route.points[segment+1])else emptyList()
+  s.getSourceAs<GeoJsonSource>("route-lead")?.setGeoJson(routeLineGeoJson(lead,0))
+ }
  var renderedBearing by remember{mutableStateOf<Double?>(null)}
  var manualZoom by remember{mutableStateOf(false)}
  var animating by remember{mutableStateOf(false)}
@@ -167,14 +184,16 @@ import kotlinx.coroutines.launch
   }
   onDispose{obsolete=true}
  }
- LaunchedEffect(style,routes,chosenRoute,routeFollowing,progress){
+ LaunchedEffect(style,routes,chosenRoute,routeFollowing){
   fun geo(list:List<Pair<Int,RoutePreview>>):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
    list.forEach{(index,route)->put(JSONObject().put("type","Feature").put("properties",JSONObject().put("routeColor",routeColor(index))).put("geometry",JSONObject().put("type","LineString").put("coordinates",JSONArray().apply{route.points.forEach{p->put(JSONArray().put(p.lon).put(p.lat))}})))}
   }).toString()
   val chosen=routes.getOrNull(chosenRoute)
   style?.getSourceAs<GeoJsonSource>("route-alternatives")?.setGeoJson(geo(if(routeFollowing)emptyList() else routes.mapIndexed{i,r->i to r}.filter{it.first!=chosenRoute}))
-  val remaining=if(routeFollowing)chosen?.let{it.copy(points=it.remainingPoints(progress))} else chosen
-  style?.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(geo(listOfNotNull(remaining).filter{it.points.size>=2}.map{(if(routeFollowing)0 else chosenRoute) to it}))
+  if(!routeFollowing){
+   style?.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(routeLineGeoJson(chosen?.points.orEmpty(),chosenRoute))
+   style?.getSourceAs<GeoJsonSource>("route-lead")?.setGeoJson(routeLineGeoJson(emptyList(),0))
+  }else style?.let{drawRemaining(it,visualAlong)}
   val end=chosen?.points?.lastOrNull()
   style?.getSourceAs<GeoJsonSource>("route-destination")?.setGeoJson(if(end!=null)pointGeoJson(end.lat,end.lon) else "{\"type\":\"FeatureCollection\",\"features\":[]}")
  }
@@ -210,7 +229,7 @@ import kotlinx.coroutines.launch
  }
  // Port of the archived DriveHome LocalMap motion implementation.
  // No extrapolation: interpolate only between actual received GNSS fixes.
- LaunchedEffect(style,map,ready,gps.fix,following,recenter,headingUp,autoZoom,perspective,manualZoom,routeFollowing,viewportHeight,overview){
+ LaunchedEffect(style,map,ready,gps.fix,progress,progressState,visualRoute,following,recenter,headingUp,autoZoom,perspective,manualZoom,routeFollowing,viewportHeight,overview){
   val s=style ?: return@LaunchedEffect
   val m=map ?: return@LaunchedEffect
   if(!ready)return@LaunchedEffect
@@ -225,17 +244,21 @@ import kotlinx.coroutines.launch
   }
   if(fix==null){
    rendered=null;lastFix=null;renderedBearing=null;lastRecenter=-1;lastFollow=false
-   render(null,null);return@LaunchedEffect
+   wasMatched=false;drawRemaining(s,visualAlong);render(null,null);return@LaunchedEffect
   }
   if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return@LaunchedEffect
+  if(routeFollowing&&progressState==ProgressState.ON_ROUTE&&progress?.elapsedNanos!=fix.elapsedNanos)return@LaunchedEffect
+  val accepted=progress?.takeIf{routeFollowing&&progressState==ProgressState.ON_ROUTE&&it.elapsedNanos==fix.elapsedNanos}
+  val targetAlong=accepted?.along
+  val fromAlong=visualAlong.takeIf{wasMatched}
   val old=rendered
   val previous=lastFix
   val returning=following&&!overview&&returnZoom!=null
   val recentering=following&&(!lastFollow||lastRecenter!=recenter||old==null||returning)
   val modeChanged=headingUp!=lastHeadingMode||perspective!=lastPerspective
   lastFollow=following;lastHeadingMode=headingUp;lastPerspective=perspective;lastRecenter=recenter;lastFix=fix
-  var targetFix=fix
-  if(old!=null && fix.speed!=null){
+  var targetFix=accepted?.let{fix.copy(lat=it.point.lat,lon=it.point.lon)}?:fix
+  if(accepted==null&&old!=null && fix.speed!=null){
    val metres=FloatArray(1)
    Location.distanceBetween(old.lat,old.lon,fix.lat,fix.lon,metres)
    if(MotionPolicy.stationaryJitter(fix.speed,metres[0],fix.accuracy))targetFix=fix.copy(lat=old.lat,lon=old.lon)
@@ -248,18 +271,23 @@ import kotlinx.coroutines.launch
   val tilt=if(perspective)35.0 else 0.0
   val oldDirection=renderedBearing
   val measured=MotionPolicy.measuredBearing(fix)
-  val direction=measured ?: if(routeFollowing && fix.speed!=null && fix.speed<=0.8f)oldDirection else null
+  val direction=targetAlong?.let{geometry?.bearingAt(it)} ?: measured ?: if(routeFollowing && fix.speed!=null && fix.speed<=0.8f)oldDirection else null
   val targetBearing=if(!headingUp)0.0 else direction ?: if(modeChanged)0.0 else cameraStart.bearing
   val interval=previous?.let{(fix.elapsedNanos-it.elapsedNanos)/1_000_000L} ?: 1000L
-  val duration=if(returning)400L else if(old==null||recentering||modeChanged)0L else MotionPolicy.duration(interval)
+  val duration=if(returning)400L else if(old==null||recentering||modeChanged||(targetAlong!=null&&fromAlong==null))0L else MotionPolicy.duration(interval)
   fun frame(f:Double){
-   val point=targetFix.copy(lat=from.lat+(targetFix.lat-from.lat)*f,lon=MotionPolicy.interpolateAngle(from.lon,targetFix.lon,f))
+   val along=targetAlong?.let{to->(fromAlong?:to)+(to-(fromAlong?:to))*f}
+   val sample=along?.let{geometry?.sample(it)}
+   val point=if(sample!=null)targetFix.copy(lat=sample.point.lat,lon=sample.point.lon)else targetFix.copy(lat=from.lat+(targetFix.lat-from.lat)*f,lon=MotionPolicy.interpolateAngle(from.lon,targetFix.lon,f))
+   wasMatched=sample!=null
+   if(sample!=null)visualAlong=sample.along
    rendered=point
-   val angle=direction?.let{if(oldDirection==null)it else MotionPolicy.interpolateAngle(oldDirection,it,f)}
+   val angle=sample?.let{geometry?.bearingAt(it.along)} ?: direction?.let{if(oldDirection==null)it else MotionPolicy.interpolateAngle(oldDirection,it,f)}
+   drawRemaining(s,visualAlong)
    renderedBearing=angle
    render(point,angle)
    if(following&&!overview){
-    val cameraBearing=(MotionPolicy.interpolateAngle(cameraStart.bearing,targetBearing,f)+360.0)%360.0
+    val cameraBearing=if(sample!=null&&headingUp&&angle!=null)(angle+360.0)%360.0 else (MotionPolicy.interpolateAngle(cameraStart.bearing,targetBearing,f)+360.0)%360.0
     val cameraTarget=if(returning){val start=cameraStart.target?:LatLng(point.lat,point.lon);LatLng(start.latitude+(point.lat-start.latitude)*f,MotionPolicy.interpolateAngle(start.longitude,point.lon,f))} else LatLng(point.lat,point.lon)
     m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
      .target(cameraTarget).zoom(cameraStart.zoom+(zoom-cameraStart.zoom)*f)
@@ -322,3 +350,7 @@ import kotlinx.coroutines.launch
   else if(!ready)Text("Caricamento mappa locale…")
  }
 }
+
+private fun routeLineGeoJson(points:List<RoutePoint>,index:Int):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
+ if(points.size>=2)put(JSONObject().put("type","Feature").put("properties",JSONObject().put("routeColor",routeColor(index))).put("geometry",JSONObject().put("type","LineString").put("coordinates",JSONArray().apply{points.forEach{put(JSONArray().put(it.lon).put(it.lat))}})))
+}).toString()

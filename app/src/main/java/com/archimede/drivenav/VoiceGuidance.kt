@@ -1,0 +1,18 @@
+package com.archimede.drivenav
+/** Speed-dependent approach prompts, deduplicated by route maneuver. */
+internal class VoiceGuidance{
+ private val spoken=mutableMapOf<Int,Int>()
+ data class Prompt(val index:Int,val stage:Int,val text:String)
+ fun candidate(ahead:ManeuverAhead?,speed:Float?):Prompt?{
+  val a=ahead?:return null
+  if(a.hint.kind==ManeuverKind.STRAIGHT||a.inside)return null
+  val v=speed?.takeIf{it.isFinite()&&it>=0}?:0f
+  val near=(v*4+12).coerceIn(25f,140f);val far=(v*14+45).coerceIn(100f,600f)
+  val stage=when{a.metres<=near->2;a.metres<=far->1;else->0}
+  if(stage<=(spoken[a.hint.index]?:0))return null
+  val text=if(stage==1)"Tra ${((a.metres+25)/50*50).coerceAtLeast(50)} metri, "+phrase(a.hint)else phrase(a.hint)
+  return Prompt(a.hint.index,stage,text+if(stage==2&&a.next!=null)". Poi "+phrase(a.next)else "")
+ }
+ fun mark(p:Prompt){spoken[p.index]=p.stage}
+ companion object{fun phrase(h:RouteManeuver)=if(h.kind==ManeuverKind.ROUNDABOUT){if(h.exit>0)"Alla rotatoria prendi l'uscita numero "+h.exit else "Segui la rotatoria"}else h.kind.instruction}
+}

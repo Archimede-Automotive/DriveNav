@@ -8,25 +8,17 @@ internal enum class ProgressState { WAITING, ON_ROUTE, OFF_ROUTE }
 /** Conservative projection onto the chosen polyline, not a general road-network map matcher. */
 internal class RouteProgressTracker(private val route:RoutePreview){
  private val points=route.points
- private val cumulative=DoubleArray(points.size)
+ private val cumulative=RouteGeometry(points).cumulative
  private val times=route.nodeTimes.takeIf{t->t.size==points.size && t.size>=2 && t.all{it.isFinite()} && t.last()>t.first() && t.indices.drop(1).all{t[it]>=t[it-1]}}
- init {
-  for(i in 1 until points.size)cumulative[i]=cumulative[i-1]+metres(points[i-1],points[i])
- }
- private fun metres(a:RoutePoint,b:RoutePoint):Double{
-  val y=(b.lat-a.lat)*111195.0
-  val x=MotionPolicy.interpolateAngle(a.lon,b.lon,1.0).let{MotionPolicy.interpolateAngle(0.0,it-a.lon,1.0)}*111195.0*cos(Math.toRadians((a.lat+b.lat)/2))
-  return hypot(x,y)
- }
  fun maneuver(progress:RouteProgress?):ManeuverAhead?=progress?.let{ManeuverPolicy.next(route.maneuvers,cumulative,it.along)}
  fun match(fix:GpsFix,previous:RouteProgress?):RouteProgress?{
   if(points.size<2 || cumulative.last()<=0 || !fix.accuracy.isFinite() || fix.accuracy !in 0.1f..35f)return null
   if(previous!=null&&fix.elapsedNanos<=previous.elapsedNanos)return previous
-  val tolerance=(fix.accuracy*1.6+7).coerceIn(15.0,45.0)
+  val tolerance=(fix.accuracy*1.25+5).coerceIn(10.0,28.0)
   val age=previous?.let{((fix.elapsedNanos-it.elapsedNanos)/1e9).coerceIn(0.0,120.0)}?:0.0
   val speed=fix.speed?.takeIf{it.isFinite()&&it>=0}?.toDouble()?:20.0
-  val low=previous?.let{(it.along-35).coerceAtLeast(0.0)}?:0.0
-  val high=previous?.let{(it.along+max(120.0,age*max(speed+12,25.0)+70)).coerceAtMost(cumulative.last())}?:min(cumulative.last(),1500.0)
+  val low=previous?.let{(it.along-max(18.0,fix.accuracy*1.5)).coerceAtLeast(0.0)}?:0.0
+  val high=previous?.let{(it.along+max(25.0,age*max(speed+8,12.0)+fix.accuracy*1.5+10)).coerceAtMost(cumulative.last())}?:min(cumulative.last(),1500.0)
   val origin=RoutePoint(fix.lat,fix.lon)
   val lonScale=111195.0*cos(Math.toRadians(fix.lat))
   val heading=MotionPolicy.measuredBearing(fix)
@@ -49,7 +41,7 @@ internal class RouteProgressTracker(private val route:RoutePreview){
    val delta=heading?.let{abs(MotionPolicy.interpolateAngle(0.0,Math.toDegrees(atan2(dx,dy))-it,1.0))}?:0.0
    if(heading!=null&&length>5&&delta>100)continue
    // Prefer proximity and direction, then continuity at crossings.
-   val candidateScore=error+delta/12.0+(previous?.let{abs(along-it.along)*0.025}?:along*0.003)
+   val candidateScore=error+delta/12.0+(previous?.let{abs(along-(it.along+speed*age))*0.13}?:along*0.003)
    if(candidateScore>=score)continue
    val p=RoutePoint(points[i].lat+(points[i+1].lat-points[i].lat)*fraction,MotionPolicy.interpolateAngle(points[i].lon,points[i+1].lon,fraction))
    val remainingFraction=(1-along/cumulative.last()).coerceIn(0.0,1.0)
@@ -59,7 +51,10 @@ internal class RouteProgressTracker(private val route:RoutePreview){
   }
   val match=best?:return null
   // Small backwards GPS noise must not repaint the already travelled road.
-  if(previous!=null&&match.along<previous.along)return previous.copy(elapsedNanos=fix.elapsedNanos)
+  if(previous!=null&&match.along<previous.along){
+   if(previous.along-match.along>max(12.0,fix.accuracy*1.5))return null
+   return previous.copy(elapsedNanos=fix.elapsedNanos)
+  }
   return match
  }
 }

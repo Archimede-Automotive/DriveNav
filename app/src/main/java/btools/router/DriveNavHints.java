@@ -10,14 +10,15 @@ public final class DriveNavHints {
   public static final class Hint {
     public final int index, endIndex, exit;
     public final String kind;
-    Hint(int index, int endIndex, int exit, String kind) {
-      this.index=index; this.endIndex=endIndex; this.exit=exit; this.kind=kind;
+    public final boolean clockwise;
+    Hint(int index, int endIndex, int exit, String kind, boolean clockwise) {
+      this.index=index; this.endIndex=endIndex; this.exit=exit; this.kind=kind; this.clockwise=clockwise;
     }
   }
   public static List<Hint> read(OsmTrack track) {
     List<Hint> result=new ArrayList<>();
-    if(track==null || track.voiceHints==null || track.nodes==null) return result;
-    for(VoiceHint h:track.voiceHints.list) {
+    if(track==null || track.nodes==null) return result;
+    if(track.voiceHints!=null) for(VoiceHint h:track.voiceHints.list) {
       int i=h.indexInTrack;
       if(i<0 || i>=track.nodes.size()-1) continue;
       String kind;
@@ -49,7 +50,23 @@ public final class DriveNavHints {
           break;
         default: continue; // direct, off-route, end, or unsupported command
       }
-      result.add(new Hint(i,end,exit,kind));
+      result.add(new Hint(i,end,exit,kind,h.cmd==VoiceHint.RNLB));
+    }
+    // Tagged roundabout with no explicit exit: do not invent a number.
+    for(int n=1;n<track.nodes.size();n++){
+      MessageData msg=track.nodes.get(n).message;
+      if(msg==null || !msg.isRoundabout())continue;
+      int start=n-1,end=n;
+      while(end+1<track.nodes.size()){
+        MessageData next=track.nodes.get(end+1).message;
+        if(next==null||!next.isRoundabout())break;
+        end++;
+      }
+      final int a=start,b=end;
+      boolean explicit=result.stream().anyMatch(h->h.kind.equals("ROUNDABOUT")&&h.index<=b&&h.endIndex>=a);
+      result.removeIf(h->!h.kind.equals("ROUNDABOUT")&&h.index>=a&&h.index<b);
+      if(!explicit)result.add(new Hint(a,b,0,"ROUNDABOUT",false));
+      n=end;
     }
     result.sort(Comparator.comparingInt(h->h.index));
     return result;

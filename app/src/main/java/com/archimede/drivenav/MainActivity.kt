@@ -92,6 +92,8 @@ class MainActivity:ComponentActivity(){
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
  val voice=rememberOfflineVoice(context)
+ var voiceEnabled by remember{mutableStateOf(store.voiceEnabled())}
+ var voiceVolume by remember{mutableFloatStateOf(store.voiceVolume())}
  var gpsEnabled by rememberSaveable{mutableStateOf(store.gpsEnabled(preciseGpsAllowed(context)))}
  var pendingRoute by remember{mutableStateOf(false)}
  var gestureTick by remember{mutableIntStateOf(0)}
@@ -110,6 +112,12 @@ class MainActivity:ComponentActivity(){
  val tracker=remember(activePreview){activePreview?.let{RouteProgressTracker(it)}}
  var deviation by remember(activePreview){mutableStateOf(DeviationEvidence())}
  val maneuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null)tracker?.maneuver(routeProgress) else null
+ val guidance=remember(activePreview){VoiceGuidance()}
+ LaunchedEffect(activePreview,maneuver,gps.fix,voice.ready,voice.busy,voiceEnabled,voiceVolume,screen,routeBusy,endDialog){
+  if(routeFollowing&&screen=="map"&&voiceEnabled&&voice.ready&&!voice.busy&&!routeBusy&&!endDialog&&progressState==ProgressState.ON_ROUTE&&routeProgress?.elapsedNanos==gps.fix?.elapsedNanos){
+   guidance.candidate(maneuver,gps.fix?.speed)?.let{if(voice.speak(it.text,voiceVolume))guidance.mark(it)}
+  }
+ }
  LaunchedEffect(tracker,gps.fix,screen){
   if(session.trackedPreview!==activePreview){session.trackedPreview=activePreview;routeProgress=null;progressState=ProgressState.WAITING}
   val t=tracker?:return@LaunchedEffect
@@ -133,7 +141,7 @@ class MainActivity:ComponentActivity(){
   gpsPermission=preciseGpsAllowed(context)
   if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
  }
- fun clearRoute(){pendingRoute=false;endDialog=false;overview=false;gestureActive=false;showDrivingControls=false;arrivalNotice=null;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false;routeProgress=null;progressState=ProgressState.WAITING;session.trackedPreview=null}
+ fun clearRoute(){voice.stop();pendingRoute=false;endDialog=false;overview=false;gestureActive=false;showDrivingControls=false;arrivalNotice=null;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false;routeProgress=null;progressState=ProgressState.WAITING;session.trackedPreview=null}
  fun calculateRoute(){
   val destination=target?:return
   val from=gps.fix
@@ -163,7 +171,7 @@ class MainActivity:ComponentActivity(){
   // Starting the selected first result cancels only the optional comparisons.
   routeGeneration++;routeJob?.cancel();routeBusy=false
   routes=listOf(routes[chosen]);chosen=0;routeFollowing=true;overview=false;showDrivingControls=false;following=true;arrivalNotice=null;recenter++;lastReroute=-60_000L
-  if(reminder){departurePulse++;voice?.invoke("Controlla i fari e allaccia le cinture.")}
+  if(reminder){departurePulse++;voice.speak("Controlla i fari e allaccia le cinture.",voiceVolume)}
  }
  fun reroute(){
   val destination=target?:return
@@ -171,6 +179,7 @@ class MainActivity:ComponentActivity(){
   val tree=uri?:return
   if(!routeFollowing||routeBusy||from.accuracy>25f)return
   lastReroute=SystemClock.elapsedRealtime()
+  if(voiceEnabled)voice.speak("Ricalcolo del percorso.",voiceVolume,true)
   val previous=routes.getOrNull(chosen)?.route
   val prefs=if(previous!=null && !previous.paid && previous.tagsComplete)routePrefs.copy(toll=true) else routePrefs
   val generation=++routeGeneration
@@ -209,7 +218,7 @@ class MainActivity:ComponentActivity(){
    val name=destination?.name.orEmpty()
    endRoute()
    arrivalNotice=ArrivalNotice(title,name,SystemClock.elapsedRealtime()+5000L)
-   voice?.invoke(message)
+   if(voiceEnabled)voice.speak(message,voiceVolume,true)
   }
  }
  LaunchedEffect(arrivalNotice){
@@ -332,6 +341,10 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Itinerari",style=MaterialTheme.typography.titleLarge)
       RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
+      ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice.ready)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice.stop()})})
+      Text("Volume voce · "+(voiceVolume*100).toInt()+"%")
+      Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice.stop()})
+      OutlinedButton(enabled=voice.ready&&voiceEnabled&&voiceVolume>0f,onClick={voice.speak("Guida vocale DriveNav.",voiceVolume,true)}){Text("Prova voce")}
       ListItem(headlineContent={Text("Avviso vocale e icone fari/cintura")},trailingContent={Switch(checked=reminder,onCheckedChange={reminder=it;store.setReminder(it)})})
       HorizontalDivider()
       Text("Posizione e guida",style=MaterialTheme.typography.titleLarge)
@@ -370,7 +383,7 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress,showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview)
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING)
         arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
         if(routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))
         if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){

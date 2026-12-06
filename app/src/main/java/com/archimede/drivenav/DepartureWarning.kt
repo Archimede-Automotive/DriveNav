@@ -1,6 +1,4 @@
 package com.archimede.drivenav
-import android.content.Context
-import android.speech.tts.TextToSpeech
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -10,26 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import java.util.Locale
 
-@Composable internal fun rememberOfflineVoice(context:Context): ((String)->Unit)?{
- var tts by remember{mutableStateOf<TextToSpeech?>(null)}
- var ready by remember{mutableStateOf(false)}
- DisposableEffect(context){
-  val engine=TextToSpeech(context.applicationContext){status->ready=status==TextToSpeech.SUCCESS}
-  tts=engine
-  onDispose{ready=false;tts=null;engine.stop();engine.shutdown()}
- }
- val engine=tts
- return if(ready&&engine!=null){{ message:String-> 
-  // Only an already-installed Italian offline voice. No download/network request.
-  runCatching{
-   val local=engine.voices?.firstOrNull{it.locale.language==Locale.ITALIAN.language&&!it.isNetworkConnectionRequired}
-   if(local!=null && engine.setVoice(local)==TextToSpeech.SUCCESS)engine.speak(message,TextToSpeech.QUEUE_FLUSH,null,"drivenav-notice")
-  }
-  Unit
- }} else null
-}
 @Composable internal fun DepartureWarning(pulse:Int,modifier:Modifier=Modifier){
  var visible by remember(pulse){mutableStateOf(true)}
  var bright by remember(pulse){mutableStateOf(true)}

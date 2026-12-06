@@ -1,6 +1,15 @@
 package com.archimede.drivenav
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import kotlin.math.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -39,7 +48,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
   Column{
    Row(Modifier.padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
     if(maneuver!=null && state==ProgressState.ON_ROUTE && !rerouting){
-     Icon(painterResource(maneuverIcon(maneuver.hint.kind)),contentDescription=null,tint=c.accent,modifier=Modifier.size(56.dp))
+     ManeuverGlyph(maneuver.hint,c.accent,Modifier.size(64.dp),26)
      Column(Modifier.weight(1f)){
       Text(if(maneuver.inside && maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else distance(maneuver.metres),fontSize=30.sp,fontWeight=FontWeight.Bold)
       Text(maneuver.instruction,style=MaterialTheme.typography.titleLarge,color=c.accent,fontWeight=FontWeight.SemiBold)
@@ -56,8 +65,8 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
     HorizontalDivider(color=c.line)
     Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
      Text("E poi",color=c.secondary,style=MaterialTheme.typography.labelLarge)
-     Icon(painterResource(maneuverIcon(next.kind)),contentDescription=null,tint=c.text,modifier=Modifier.size(24.dp))
-     Text(if(next.kind==ManeuverKind.ROUNDABOUT)next.exit.toString()+"ª uscita" else next.kind.instruction,style=MaterialTheme.typography.bodyMedium)
+     ManeuverGlyph(next,c.text,Modifier.size(28.dp),11)
+     Text(if(next.kind==ManeuverKind.ROUNDABOUT&&next.exit>0)next.exit.toString()+"ª uscita" else next.kind.instruction,style=MaterialTheme.typography.bodyMedium)
     }
    }
   }
@@ -176,4 +185,26 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
  ManeuverKind.UTURN->R.drawable.ic_turn_uturn
  ManeuverKind.ROUNDABOUT->R.drawable.ic_turn_roundabout
  ManeuverKind.STRAIGHT->R.drawable.ic_turn_straight
+}
+
+@Composable private fun ManeuverGlyph(hint:RouteManeuver,tint:Color,modifier:Modifier,numberSize:Int){
+ if(hint.kind!=ManeuverKind.ROUNDABOUT){Icon(painterResource(maneuverIcon(hint.kind)),contentDescription=null,tint=tint,modifier=modifier);return}
+ Box(modifier.semantics{contentDescription=if(hint.exit>0)"Rotatoria, uscita "+hint.exit else "Rotatoria"},contentAlignment=Alignment.Center){
+  Canvas(Modifier.fillMaxSize()){
+   val d=size.minDimension;val c=Offset(size.width/2,size.height/2);val radius=d*.29f;val stroke=d*.085f
+   val out=if(hint.exitAngle.isFinite())hint.exitAngle-90f else -90f
+   val sweep=if(hint.clockwise)((out-90f+720f)%360f).let{if(it<20f)340f else it}else -((90f-out+720f)%360f).let{if(it<20f)340f else it}
+   drawCircle(tint.copy(alpha=.20f),radius,c,style=Stroke(stroke))
+   drawLine(tint,Offset(c.x,c.y+radius),Offset(c.x,c.y+d*.46f),stroke,StrokeCap.Round)
+   drawArc(tint,90f,sweep,false,Offset(c.x-radius,c.y-radius),Size(radius*2,radius*2),style=Stroke(stroke,cap=StrokeCap.Round))
+   if(hint.exitAngle.isFinite()){
+    val a=Math.toRadians(out.toDouble());val u=Offset(cos(a).toFloat(),sin(a).toFloat());val v=Offset(-u.y,u.x)
+    val tip=c+u*(d*.47f);val foot=c+u*(radius*.94f)
+    drawLine(tint,foot,tip-u*(d*.035f),stroke,StrokeCap.Round)
+    val arrow=Path().apply{moveTo(tip.x,tip.y);val left=tip-u*(d*.13f)+v*(d*.085f);val right=tip-u*(d*.13f)-v*(d*.085f);lineTo(left.x,left.y);lineTo(right.x,right.y);close()}
+    drawPath(arrow,tint)
+   }
+  }
+  if(hint.exit>0)Text(hint.exit.toString(),fontSize=numberSize.sp,fontWeight=FontWeight.Bold,color=tint)
+ }
 }

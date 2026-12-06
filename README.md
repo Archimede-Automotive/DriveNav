@@ -4,7 +4,7 @@ Navigatore offline Android di Archimede Projects.
 
 ## Download
 
-Versione 0.3.8 — collaudo sommario, fine navigazione e arrivo: [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Le APK firmate vengono pubblicate automaticamente nelle Releases dopo i controlli CI; collaudo su dispositivo ancora necessario.
+Versione 0.3.11 — Smooth Navigation & Voice Guidance (build e collaudo da verificare): [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Le APK firmate vengono pubblicate automaticamente nelle Releases dopo i controlli CI; collaudo su dispositivo ancora necessario.
 
 - [DriveNav 0.3.3 — ultima versione collaudata parzialmente](https://github.com/archimede-projects/DriveNav/releases/tag/v0.3.3)
 
@@ -48,3 +48,9 @@ Le versioni autorizzate su main vengono pubblicate automaticamente dopo CI e ver
 0.3.9: tema solare, controlli contestuali e ricerca avanzata Nord Italia. Attivazione indice in ricerca, circa 980 MB locali, nessun download.
 
 0.3.10: correzione indice Nord Italia del pacchetto data-IT-47306287174; aggiornare APK e ripetere Attiva vie e attività, senza riscaricare le mappe.
+
+
+## 0.3.11 — Smooth Navigation & Voice Guidance (06/12/2026)
+- Diagnosi: marker interpolato sulla corda GPS mentre linea residua aggiornata per fix in effetto separato. Geometria a metri cumulativi, marker e camera lungo polilinea, trim nello stesso frame, segmento iniziale dinamico e suffisso aggiornato solo al cambio segmento. Match conservativo con finestra in funzione tempo/velocità, tolleranza ridotta, nessun progresso aggiuntivo fuori percorso; resta proiezione sulla rotta, non map matching sull'intera rete. Nessuna estrapolazione.
+- Rotatorie: numero solo dall'hint BRouter, fallback su link esplicitamente marcati quando manca hint numerico; nessuna uscita inventata. Pittogramma con numero centrale, orientamento geometrico quando disponibile; correttezza su strada e qualità visiva da collaudare. Nessun cambio motore.
+- Voce italiana locale TTS già installata, preavviso e istruzione vicina in funzione velocità, deduplica per manovra, seconda istruzione ravvicinata, ricalcolo e arrivo; AudioFocus transient may duck, rilascio su completamento/errore/timeout/lifecycle. Impostazioni mute guida, volume e prova; promemoria partenza indipendente. Nessun download automatico o modifica volume di sistema. Nomi stradali non ancora esposti dal dataset/motore: non inventati. Test automatici aggiunti, CI e collaudo fisico da verificare. Preservati dialogo fine 5s, tema, comandi contestuali, ricerca, firma, dati, filtri e DriveHome. Roadmap limiti/corsie/pedaggi/ZTL/preferiti/background/cartografia nazionale aperta.
