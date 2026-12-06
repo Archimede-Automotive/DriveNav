@@ -1,0 +1,16 @@
+{
+  "release": "data-IT-47306287174",
+  "schema": 1,
+  "country": "IT",
+  "records": 5089049,
+  "sqlite_bytes": 979152896,
+  "sqlite_sha256": "c2178a07445fcd465066985f3b45be91f31495a84bc48c3b67b787f0e0de2544",
+  "manifest_sha256": "74177b5b59267f525ba3c05854ea91bc981d3b57b3bd7a2b085a3f22621b7101",
+  "source_sha256": "30767805c7847598c2f09a8db1b992ace59067df811ecf3acee728b1de8d7773",
+  "kinds": {
+    "ADDRESS": 3235008,
+    "STREET": 1211291,
+    "POI": 642750
+  },
+  "provenance": "GitHub Actions 47306287174, job 144950023050, 2026-12-04T10:01:24.5798552Z; release asset manifest-library.json digest"
+}

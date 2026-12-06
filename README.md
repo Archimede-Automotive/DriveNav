@@ -46,3 +46,5 @@ Impostazioni > Installa libreria esistente (riutilizza copia mappa quando possib
 Le versioni autorizzate su main vengono pubblicate automaticamente dopo CI e verifica della firma permanente. [Releases](https://github.com/archimede-projects/DriveNav/releases). Le precedenti versioni restano disponibili. 0.3.8 aggiunge sommario, timer fluido e rilevamento arrivo; validazione su strada ancora necessaria.
 
 0.3.9: tema solare, controlli contestuali e ricerca avanzata Nord Italia. Attivazione indice in ricerca, circa 980 MB locali, nessun download.
+
+0.3.10: correzione indice Nord Italia del pacchetto data-IT-47306287174; aggiornare APK e ripetere Attiva vie e attività, senza riscaricare le mappe.

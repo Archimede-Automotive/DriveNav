@@ -351,7 +351,7 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.9",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night 0.3.10",style=MaterialTheme.typography.titleMedium)
       Text("Navigazione offline con svolte visive, ricerca avanzata Nord Italia e ricalcolo. Tariffari, limiti, corsie e guida vocale delle manovre ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
@@ -487,7 +487,7 @@ class MainActivity:ComponentActivity(){
   if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
   LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)){
    if(q.length<2)item{Text("Digita almeno due caratteri. Ad esempio: Via Roma 12 Modena.",modifier=Modifier.padding(16.dp))}
-   if(!busy && error!=null)item{Text(error.orEmpty(),modifier=Modifier.padding(16.dp))}
+   if(!busy && !preparing && prepError==null && error!=null)item{Text(error.orEmpty(),modifier=Modifier.padding(16.dp))}
    items(results,key={it.kind+":"+it.id}){item->
     ListItem(modifier=Modifier.fillMaxWidth().heightIn(min=64.dp).clickable{
       keyboard?.hide();focus.clearFocus();onSelect(item)

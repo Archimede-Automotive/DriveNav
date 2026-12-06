@@ -26,6 +26,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Verify published search snapshot contract
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/north-contract"
+          gh release download data-IT-47306287174 --pattern manifest-library.json --dir "$RUNNER_TEMP/north-contract"
+          python3 scripts/check_search_snapshot.py "$RUNNER_TEMP/north-contract/manifest-library.json"
       - name: Prepare pinned BRouter and reviewed objective patch
         run: bash scripts/prepare_drivenav_brouter.sh
       - name: Prepare pinned offline glyphs
@@ -88,4 +96,4 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed contextual driving controls, solar theme and North Italy offline street search test. One-time verified local index preparation required. Physical validation pending." --prerelease
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed search index compatibility fix for DriveNav Italy data release 47306287174. Existing maps and settings preserved. Physical search validation pending." --prerelease

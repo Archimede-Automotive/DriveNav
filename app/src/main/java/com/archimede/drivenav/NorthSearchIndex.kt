@@ -33,9 +33,10 @@ internal object SearchPolicy{
 }
 internal class NorthSearchIndex(context:Context,private val store:LibraryStore,private val tree:Uri){
  companion object{
-  const val BYTES=979062784L
-  const val COMPRESSED=289459957L
-  const val SHA="56935341af2184f21e77d1d3325c80ee5b20c2ac239af982ea7da26cdc0868c9"
+  // DriveNav data-IT-47306287174, not the archived DriveHome v2 snapshot.
+  const val BYTES=979152896L
+  const val RECORDS=5089049
+  const val SHA="c2178a07445fcd465066985f3b45be91f31495a84bc48c3b67b787f0e0de2544"
   private val lock=Mutex()
  }
  private val dir=File(context.noBackupFilesDir,"search-index")
@@ -48,7 +49,9 @@ internal class NorthSearchIndex(context:Context,private val store:LibraryStore,p
   require(dir.usableSpace>=BYTES+128L*1024*1024){"Spazio insufficiente: libera circa 1,1 GB."}
   val verifier=DataVerifier(store,tree)
   val e=verifier.entries().singleOrNull{it.folder=="search"&&it.name=="IT-NORTH.sqlite.gz"}?:error("Indice Nord Italia non presente nella libreria.")
-  require(e.bytes==COMPRESSED){"Indice non compatibile con questa versione."}
+  // Gzip container size may differ across compression settings. The exact
+  // decompressed size and APK-pinned SHA-256 below authenticate the database.
+  require(e.bytes in 1L..(BYTES+1024*1024)){"Indice compresso oltre il limite consentito."}
   verifier.check(e){progress((it.toDouble()/e.bytes*0.15).toFloat())}
   val temp=File.createTempFile("north-",".tmp",dir)
   try{
@@ -58,14 +61,14 @@ internal class NorthSearchIndex(context:Context,private val store:LibraryStore,p
    GZIPInputStream(src.buffered(),65536).use{input->temp.outputStream().buffered().use{out->
     val buf=ByteArray(256*1024)
     while(true){currentCoroutineContext().ensureActive();val k=input.read(buf);if(k<0)break
-     total+=k;require(total<=BYTES);digest.update(buf,0,k);out.write(buf,0,k)
+     total+=k;require(total<=BYTES){"Indice decompresso oltre la dimensione prevista."};digest.update(buf,0,k);out.write(buf,0,k)
      progress((0.15+0.8*total.toDouble()/BYTES).toFloat())
     }
    }}
-   require(total==BYTES&&digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==SHA){"Indice non verificato."}
+   require(total==BYTES&&digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)}==SHA){"Indice non verificato: contenuto diverso dal pacchetto DriveNav Italia del 4 dicembre 2026."}
    open(temp).use{db->
-    require(db.version==1)
-    db.rawQuery("SELECT count(*) FROM place",null).use{require(it.moveToFirst()&&it.getInt(0)==5088036)}
+    require(db.version==1){"Indice: schema SQLite non compatibile."}
+    db.rawQuery("SELECT count(*) FROM place",null).use{require(it.moveToFirst()&&it.getInt(0)==RECORDS)}
     db.rawQuery("SELECT p.id FROM place_search JOIN place p ON p.id=place_search.docid WHERE place_search MATCH ? LIMIT 1",arrayOf("via")).use{require(it.moveToFirst())}
    }
    currentCoroutineContext().ensureActive()
