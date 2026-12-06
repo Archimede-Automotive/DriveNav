@@ -39,3 +39,7 @@ Scaricare manualmente da fonti ufficiali in una directory temporanea; verificare
 
 ## Privacy
 La libreria contiene soltanto dati cartografici pubblici. Preferiti e impostazioni restano privati, cifrati dove previsto. Il futuro gestore userà grant SAF persistente minimo e copie private solo quando necessarie. Non cancellare sorgenti utente automaticamente.
+
+## Guida ai download autonomi
+
+Consultare la [guida aggiornata alle fonti cartografiche offline](../../docs/fonti-cartografiche-offline.md) per i link ai pacchetti limiti regionali, i siti per altri Paesi, i formati e i limiti di compatibilità attuali.
