@@ -1,8 +1,5 @@
-name: Prepare verified library for Drive transfer
+name: Verify existing released data library
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/drive-transfer.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,10 +40,5 @@ jobs:
           if (root/"DriveNav/metadata/manifest-library.json").read_bytes()!=pathlib.Path("source/manifest-library.json").read_bytes(): raise ValueError("Manifest mismatch")
           print("Verified",len(manifest["files"]),"files")
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DriveNav-Italia
-          path: transfer/
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
+      - name: Keep source library in its existing Release
+        run: echo 'Verified library remains in data-IT-47306287174; no additional archive stored.'
