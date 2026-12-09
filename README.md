@@ -4,22 +4,22 @@ Navigatore offline Android di Archimede Projects.
 
 ## Download
 
-Versione 0.3.11 — Smooth Navigation & Voice Guidance (build e collaudo da verificare): [Android CI](https://github.com/archimede-projects/DriveNav/actions/workflows/android.yml). Le APK firmate vengono pubblicate automaticamente nelle Releases dopo i controlli CI; collaudo su dispositivo ancora necessario.
+Versione 0.3.11 — Smooth Navigation & Voice Guidance (build e collaudo da verificare): [Android CI](https://github.com/Archimede-Automotive/DriveNav/actions/workflows/android.yml). Le APK firmate vengono pubblicate automaticamente nelle Releases dopo i controlli CI; collaudo su dispositivo ancora necessario.
 
-- [DriveNav 0.3.3 — ultima versione collaudata parzialmente](https://github.com/archimede-projects/DriveNav/releases/tag/v0.3.3)
+- [DriveNav 0.3.3 — ultima versione collaudata parzialmente](https://github.com/Archimede-Automotive/DriveNav/releases/tag/v0.3.3)
 
-- [Scarica DriveNav 0.2.1 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/tag/v0.2.1) (mappa con copia locale e dedup verificati)
-- [Scarica DriveNav 0.2.0 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/download/v0.2.0/DriveNav-0.2.0-test.apk) (mappa non riuscita nel test dispositivo)
-- [Scarica DriveNav 0.1.0 — APK firmata](https://github.com/archimede-projects/DriveNav/releases/download/v0.1.0/DriveNav-0.1.0-test.apk)
-- [Template vuoto DriveNav (ZIP)](https://github.com/archimede-projects/DriveNav/releases/download/v0.1.0/DriveNav-data-template.zip)
-- [Tutte le release](https://github.com/archimede-projects/DriveNav/releases)
+- [Scarica DriveNav 0.2.1 — APK firmata](https://github.com/Archimede-Automotive/DriveNav/releases/tag/v0.2.1) (mappa con copia locale e dedup verificati)
+- [Scarica DriveNav 0.2.0 — APK firmata](https://github.com/Archimede-Automotive/DriveNav/releases/download/v0.2.0/DriveNav-0.2.0-test.apk) (mappa non riuscita nel test dispositivo)
+- [Scarica DriveNav 0.1.0 — APK firmata](https://github.com/Archimede-Automotive/DriveNav/releases/download/v0.1.0/DriveNav-0.1.0-test.apk)
+- [Template vuoto DriveNav (ZIP)](https://github.com/Archimede-Automotive/DriveNav/releases/download/v0.1.0/DriveNav-data-template.zip)
+- [Tutte le release](https://github.com/Archimede-Automotive/DriveNav/releases)
 - [Guida italiana ai dati cartografici](data-template/DriveNav/README.md)
 
 ## Libreria Italia già popolata (download consigliato)
 
 - **[Cartella dati DriveNav su Google Drive](https://drive.google.com/drive/folders/1ZOzaN-X8JrTvQbY4Mst7eUGqNXuJbR16)** — cartella privata, appena creata; archivi non ancora caricati.
 
-La libreria Italia è stata generata e verificata: [release dati](https://github.com/archimede-projects/DriveNav/releases/tag/data-IT-47306287174). I due ZIP sono disponibili come alternativa permanente. La pipeline esistente pubblica gli archivi intermedi nelle [Releases di DriveNav](https://github.com/archimede-projects/DriveNav/releases) con titolo "DriveNav Italia — libreria cartografica". La destinazione scelta per la distribuzione è Google Drive, dopo verifica e trasferimento dei dati. Estrarre tutti gli ZIP del pacchetto nella medesima directory, senza creare cartelle DriveNav duplicate. Non servono download manuali dai fornitori. Il template vuoto resta solo un'alternativa.
+La libreria Italia è stata generata e verificata: [release dati](https://github.com/Archimede-Automotive/DriveNav/releases/tag/data-IT-47306287174). I due ZIP sono disponibili come alternativa permanente. La pipeline esistente pubblica gli archivi intermedi nelle [Releases di DriveNav](https://github.com/Archimede-Automotive/DriveNav/releases) con titolo "DriveNav Italia — libreria cartografica". La destinazione scelta per la distribuzione è Google Drive, dopo verifica e trasferimento dei dati. Estrarre tutti gli ZIP del pacchetto nella medesima directory, senza creare cartelle DriveNav duplicate. Non servono download manuali dai fornitori. Il template vuoto resta solo un'alternativa.
 
 Contenuto previsto: mappa PMTiles Italia, nove segmenti RD5, catalogo GeoNames IT.zip e SQLite, indice nuovo Nord Italia con sorgente testuale, metadati e licenze. Voci non disponibili. Il database Nord rigenerato non è il precedente pacchetto v2 autenticato e non è ancora autorizzato per l'uso da Android. La 0.1.0 riconosce i file ma non naviga.
 
@@ -43,7 +43,7 @@ La versione 0.1.0 rileva cartelle e file candidati per nome ed estensione; non v
 Impostazioni > Installa libreria esistente (riutilizza copia mappa quando possibile) oppure Importa ZIP da Drive o file. Richiede ZIP unico con directory DriveNav/ e manifest. I due ZIP separati di GitHub vanno prima estratti nella stessa cartella, quindi importati come libreria esistente. Google Drive deve contenere il pacchetto, e il provider Android può usare spazio temporaneo. Dopo verifica offline e backup, la cartella sorgente può essere rimossa manualmente. Nessuna eliminazione automatica, APK separata.
 
 ## Pubblicazione APK di test
-Le versioni autorizzate su main vengono pubblicate automaticamente dopo CI e verifica della firma permanente. [Releases](https://github.com/archimede-projects/DriveNav/releases). Le precedenti versioni restano disponibili. 0.3.8 aggiunge sommario, timer fluido e rilevamento arrivo; validazione su strada ancora necessaria.
+Le versioni autorizzate su main vengono pubblicate automaticamente dopo CI e verifica della firma permanente. [Releases](https://github.com/Archimede-Automotive/DriveNav/releases). Le precedenti versioni restano disponibili. 0.3.8 aggiunge sommario, timer fluido e rilevamento arrivo; validazione su strada ancora necessaria.
 
 0.3.9: tema solare, controlli contestuali e ricerca avanzata Nord Italia. Attivazione indice in ricerca, circa 980 MB locali, nessun download.
 
