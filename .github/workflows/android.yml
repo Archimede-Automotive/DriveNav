@@ -91,6 +91,7 @@ jobs:
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/cert.txt"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Publish test release
+        id: publish_release
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && steps.release_check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,3 +99,17 @@ jobs:
           set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
           gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed Highway Guidance and Fast Re-routing test build. Existing maps and settings preserved. Road validation pending." --prerelease
+      - name: Mirror verified latest APK to private Google Drive
+        if: steps.publish_release.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOMOTIVE_DRIVE_CONFIG: ${{ secrets.AUTOMOTIVE_DRIVE_CONFIG }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${AUTOMOTIVE_DRIVE_CONFIG:-}" ]]; then
+            echo "::warning::Google Drive mirror not authorized; Release preserved."
+            exit 0
+          fi
+          command -v rclone >/dev/null || (sudo apt-get update && sudo apt-get install -y rclone)
+          python3 scripts/sync-latest-apk.py DriveNav
