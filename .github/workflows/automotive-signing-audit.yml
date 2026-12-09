@@ -1,0 +1,46 @@
+name: Automotive signing continuity audit
+on:
+  push:
+    branches: ['audit/automotive-signing-20261209']
+    paths: ['.github/workflows/automotive-signing-audit.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify existing release and permanent signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE_B64: ${{ secrets.DRIVENAV_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DRIVENAV_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.DRIVENAV_KEY_PASSWORD }}
+          KEY_ALIAS: drivenav
+          EXPECTED_CERT: 'fbdf6057fdf2f55bab8a8664bf565e2354168b7be6285c09512dc6b60c4adcc2'
+          CONFIGURED_CERT: ${{ vars.DRIVENAV_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Missing permanent keystore}"
+          : "${STORE_PASSWORD:?Missing store password}"
+          : "${KEY_PASSWORD:?Missing key password}"
+          : "${KEY_ALIAS:?Missing key alias}"
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          gh release download 'v0.3.12' --repo "$GITHUB_REPOSITORY" --pattern 'DriveNav-0.3.12-test.apk' --dir "$work"
+          printf '%s  %s\n' '41e6ad05513e207fcbb081b5d88e9a05a708b84d9fe2b9ae340f50bcb5997af2' "$work/DriveNav-0.3.12-test.apk" | sha256sum --check
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          test -x "$tools/apksigner"
+          cert() {
+            "$tools/apksigner" verify --print-certs "$1" | awk '/^Signer #1 certificate SHA-256 digest: / {print $NF}'
+          }
+          original="$(cert "$work/DriveNav-0.3.12-test.apk")"
+          [[ "$original" =~ ^[0-9a-f]{64}$ ]]
+          if [[ -n "$EXPECTED_CERT" ]]; then [[ "$original" == "$EXPECTED_CERT" ]]; fi
+          [[ "${CONFIGURED_CERT:-}" == "$original" ]]
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$work/key"
+          "$tools/apksigner" sign --ks "$work/key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$work/probe.apk" "$work/DriveNav-0.3.12-test.apk"
+          [[ "$(cert "$work/probe.apk")" == "$original" ]]
+          echo 'PASS: existing APK digest, permanent certificate and private key signing verified. No release or artifact published.'
