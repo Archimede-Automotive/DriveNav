@@ -1,0 +1,42 @@
+name: One-time cleanup of audited legacy Actions artifacts
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-legacy-artifacts.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency: legacy-artifact-cleanup
+jobs:
+  cleanup:
+    if: github.repository == 'archimede-projects/DriveNav' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify preserved Releases before deleting exact audited IDs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUDITED_IDS: '15990635371 15989174889 15987434940 15986419120 15929402942 15926167120 15924145618 15878172622 15873458356 15873447971 15868869691 15860689402 15853616803 15851750292 15851345557 15841843367 15840181068 15839635559 15839386249 15836162114 15833900795 15822440204 15819532898'
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify_asset() {
+            local tag="$1" name="$2" digest="$3"
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e --arg n "$name" --arg d "$digest" 'any(.assets[]; .name == $n and .size > 0 and ($d == "" or .digest == $d))' >/dev/null
+            echo "Verified release asset: $tag/$name"
+          }
+          verify_asset 'v0.3.12' 'DriveNav-0.3.12-test.apk' ''
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | [.id,.name,.size_in_bytes] | @tsv' > "$RUNNER_TEMP/legacy.tsv"
+          deleted=0
+          bytes=0
+          while IFS=$'\t' read -r id name size; do
+            [[ -n "$id" ]] || continue
+            case " $AUDITED_IDS " in *" $id "*) ;; *) continue ;; esac
+            case "$name" in 'drivenav-internal') ;; *) echo "::error::Unexpected name for audited ID $id"; exit 1 ;; esac
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            deleted=$((deleted+1)); bytes=$((bytes+size))
+            echo "Deleted legacy artifact $id ($name, $size bytes)"
+          done < "$RUNNER_TEMP/legacy.tsv"
+          echo "Deleted $deleted artifacts; $bytes bytes reclaimed" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=1" --jq '"Remaining artifact count: \(.total_count)"' | tee -a "$GITHUB_STEP_SUMMARY"
