@@ -37,11 +37,14 @@ internal class SpeedWarning{
  private var last=0L
  private var alerted=false
  fun observe(road:RoadLimit?,speed:Int?,nanos:Long,allowApproximate:Boolean=false,canAlert:Boolean=true):Boolean{
-  if(road!=limit||speed==null||road==null||(road.approximate&&!allowApproximate)||nanos<=0||nanos-last>3_000_000_000L){
-   limit=road;since=0;alerted=false;last=0
+  // Invalid and out-of-order observations cannot accumulate duration or re-arm an alert.
+  if(nanos<=0 || nanos<last){since=0;return false}
+  if(road!=limit||speed==null||road==null||(road.approximate&&!allowApproximate)||nanos-last>3_000_000_000L){
+   limit=road;since=0;alerted=false
   }
-  if(road==null||(road.approximate&&!allowApproximate)||speed==null||nanos<=last)return false
+  if(nanos==last)return false
   last=nanos
+  if(road==null||(road.approximate&&!allowApproximate)||speed==null)return false
   if(speed<=road.kmh){since=0;alerted=false;return false}
   if(speed<=road.kmh+3){since=0;return false}
   if(since==0L)since=nanos

@@ -54,6 +54,16 @@ class HighwayPolicyTest{
   assertNull(SpeedAdvisoryPolicy.freshSpeed(f,4_000_000_001))
   assertNull(SpeedAdvisoryPolicy.freshSpeed(f.copy(accuracy=13f),2_000_000_000))
  }
+ @Test fun outOfOrderEvidenceCannotTriggerOrRepeatWarning(){
+  val w=SpeedWarning();val l=RoadLimit(110,false)
+  assertFalse(w.observe(l,117,1_000_000_000))
+  assertFalse(w.observe(l,117,3_000_000_000))
+  assertFalse(w.observe(l,117,2_000_000_000))
+  assertFalse(w.observe(l,117,4_000_000_000))
+  assertTrue(w.observe(l,117,7_000_000_000))
+  assertFalse(w.observe(l,117,6_000_000_000))
+  assertFalse(w.observe(l,117,8_000_000_000))
+ }
  @Test fun warningDoesNotRepeatOrUseApproximateLimit(){
   val w=SpeedWarning();val l=RoadLimit(110,false)
   assertFalse(w.observe(l,117,1_000_000_000))
