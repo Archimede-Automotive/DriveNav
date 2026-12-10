@@ -58,7 +58,7 @@ internal class ActiveJourneyController(
   val route=selected()?:return
   val t=trackerFor(route)
   if(fix==null||fix.accuracy>35f){
-   deviation=DeviationEvidence();arrival=ArrivalEvidence();state.progressState.value=ProgressState.WAITING
+   deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
    return
   }
   val before=state.routeProgress.value
@@ -67,7 +67,7 @@ internal class ActiveJourneyController(
   if(matched==null){
    deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
    state.progressState.value=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
-   arrival=ArrivalEvidence()
+   arrival=ArrivalEvidence();warning=SpeedWarning()
    if(state.progressState.value==ProgressState.OFF_ROUTE&&!state.routeBusy.value&&SystemClock.elapsedRealtime()-lastReroute>=10000L)reroute()
    return
   }
@@ -88,9 +88,14 @@ internal class ActiveJourneyController(
   if(request.voiceEnabled&&!reminderPending&&!voice.busy){
    guidance.candidate(maneuver,fix.speed)?.let{if(voice.speak(it.text,request.volume))guidance.mark(it)}
   }
-  if(request.speedWarning&&request.voiceEnabled&&!reminderPending){
-   if(warning.observe(t.limit(matched),monitor.reading.kmh,fix.elapsedNanos)&&!voice.busy)voice.speak("Limite di velocità superato.",request.volume)
-  }
+  val limit=t.limit(matched)
+  val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
+  if(store.speedWarning()&&!reminderPending){
+   val approximate=store.approximateSpeedWarning()
+   if(warning.observe(limit,warningSpeed,fix.elapsedNanos,approximate,!voice.busy&&voice.ready)){
+    voice.speak(if(limit?.approximate==true)"Velocità superiore al limite indicativo." else "Limite cartografico superato.",store.voiceVolume())
+   }
+  }else warning=SpeedWarning()
  }
  fun reroute(){
   val from=monitor.reading.fix?:return
