@@ -15,7 +15,7 @@ import kotlinx.coroutines.delay
  LaunchedEffect(pulse){repeat(10){delay(500);bright=!bright};visible=false}
  if(visible)Surface(modifier,shape=MaterialTheme.shapes.medium,color=Color(0xFF131D2B)){
   Row(Modifier.padding(10.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
-   Icon(painterResource(R.drawable.ic_nav_lights),contentDescription="Controlla i fari",tint=if(bright)Color(0xFF80E4A5)else Color(0xFF639B78),modifier=Modifier.size(32.dp))
+   Icon(painterResource(R.drawable.ic_nav_lights),contentDescription="Accendi i fari",tint=if(bright)Color(0xFF80E4A5)else Color(0xFF639B78),modifier=Modifier.size(32.dp))
    Icon(painterResource(R.drawable.ic_nav_belt),contentDescription="Allaccia la cintura",tint=if(bright)Color(0xFFFFCF85)else Color(0xFFB88C56),modifier=Modifier.size(32.dp))
   }
  }
