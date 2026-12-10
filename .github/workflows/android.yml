@@ -59,7 +59,8 @@ jobs:
           if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.(ACCESS_(FINE|COARSE)_LOCATION|FOREGROUND_SERVICE_LOCATION)"; then exit 1; fi
       - name: Check release version without overwriting
         id: release_check
-        if: (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '42b8340277a65fed23a22cbe623d20a07c5581d2' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.14 navigation test'))
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '3b74965dfcc0164edb7a93ee741ae25d4eb17408' && github.event.head_commit.message == 'release: retry signed DriveNav 0.3.14 navigation test'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -73,7 +74,8 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Sign and verify permanent certificate
-        if: (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '42b8340277a65fed23a22cbe623d20a07c5581d2' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.14 navigation test')) && steps.release_check.outputs.exists == 'false'
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '3b74965dfcc0164edb7a93ee741ae25d4eb17408' && github.event.head_commit.message == 'release: retry signed DriveNav 0.3.14 navigation test')) && steps.release_check.outputs.exists == 'false'
         env:
           KEYSTORE_B64: ${{ secrets.DRIVENAV_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.DRIVENAV_STORE_PASSWORD }}
@@ -98,7 +100,8 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Publish test release
         id: publish_release
-        if: (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '42b8340277a65fed23a22cbe623d20a07c5581d2' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.14 navigation test')) && steps.release_check.outputs.exists == 'false'
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '3b74965dfcc0164edb7a93ee741ae25d4eb17408' && github.event.head_commit.message == 'release: retry signed DriveNav 0.3.14 navigation test')) && steps.release_check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
