@@ -84,7 +84,7 @@ private val categories=listOf(
  var resolving by remember{mutableStateOf(false)}
  var resolveJob by remember{mutableStateOf<Job?>(null)}
  var linkError by remember{mutableStateOf<String?>(null)}
- var consent by remember{mutableStateOf(false)}
+ var consent by remember{mutableStateOf(DestinationParser.parse(initial) is DestinationInput.ShortLink)}
  var voiceConsent by remember{mutableStateOf(false)}
  val q=query.trim()
  val parsed=remember(q,resolved){resolved?:DestinationParser.parse(q)}
@@ -157,10 +157,15 @@ private val categories=listOf(
     resolveJob=scope.launch{
      try{
       val result=withContext(Dispatchers.IO){MapsLinkResolver.resolve(short.url)}
-      if(result==DestinationInput.Unsupported)linkError="Google non ha restituito una destinazione utilizzabile. Cerca il nome oppure incolla le coordinate."
-      else resolved=result
+      when(result){
+       is MapsResolution.Found->{resolved=result.destination;if(result.destination is DestinationInput.Name)notice="Google ha fornito un nome, non coordinate esatte. Verifica il risultato offline prima di partire."}
+       is MapsResolution.Failure->linkError=result.reason
+      }
      }catch(e:CancellationException){throw e}
-      catch(_:Exception){linkError="Link non risolto. Controlla Internet o usa nome e coordinate."}
+      catch(_:java.net.UnknownHostException){linkError="Impossibile raggiungere Google. Controlla Internet e riprova."}
+     catch(_:java.net.SocketTimeoutException){linkError="Google non ha risposto in tempo. Riprova."}
+     catch(_:javax.net.ssl.SSLException){linkError="Connessione HTTPS non riuscita. Controlla data, ora e rete."}
+     catch(_:Exception){linkError="Connessione a Google non riuscita. Usa il link completo o le coordinate."}
      finally{resolving=false}
     }
    }

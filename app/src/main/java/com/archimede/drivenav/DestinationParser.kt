@@ -39,6 +39,20 @@ internal object DestinationParser {
  private fun params(uri:URI):Map<String,List<String>> = uri.rawQuery.orEmpty().split('&').mapNotNull{part->
   val bits=part.split('=',limit=2);if(bits.size!=2)null else decode(bits[0])?.let{k->decode(bits[1])?.let{v->k to v}}
  }.groupBy({it.first},{it.second})
+ /** Decode only Google-owned link wrappers, without fetching their embedded URLs. */
+ fun parseRedirect(raw:String,depth:Int=0):DestinationInput {
+  if(depth>2||raw.length>4096)return DestinationInput.Unsupported
+  val uri=safeUri(raw)?:return DestinationInput.Unsupported
+  val host=uri.host.lowercase(Locale.ROOT)
+  val path=uri.path.orEmpty()
+  val keys=when{
+   host=="maps.app.goo.gl"&&(path=="/"||path.isEmpty())->listOf("link")
+   host in longHosts&&path=="/url"->listOf("url","q")
+   else->return fromUrl(raw)
+  }
+  val values=keys.flatMap{params(uri)[it].orEmpty()}.filter{it.isNotBlank()}.distinct()
+  return values.singleOrNull()?.let{parseRedirect(it,depth+1)}?:DestinationInput.Unsupported
+ }
  private fun fromUrl(raw:String):DestinationInput {
   shortUrl(raw)?.let{return DestinationInput.ShortLink(it)}
   val uri=safeUri(raw)?:return DestinationInput.Unsupported
@@ -59,6 +73,9 @@ internal object DestinationParser {
   }
   if(path.startsWith("/maps/search/")){
    val label=path.removePrefix("/maps/search/").substringBefore('/').replace('+',' ').trim()
+   val pins=dataPoint.findAll(path).mapNotNull{point(it.groupValues[1],it.groupValues[2],label.ifBlank{"Luogo condiviso"})}.distinctBy{it.lat to it.lon}.toList()
+   if(pins.size==1)return pins.single()
+   if(pins.size>1)return DestinationInput.Unsupported
    if(label.length in 2..120&&!label.startsWith("@")){
     coordinates(label)?.let{return it}
     if(pair.matches(label))return DestinationInput.Unsupported
@@ -70,7 +87,11 @@ internal object DestinationParser {
    val points=dataPoint.findAll(path).mapNotNull{point(it.groupValues[1],it.groupValues[2],label.ifBlank{"Luogo condiviso"})}.distinctBy{it.lat to it.lon}.toList()
    if(points.size==1)return points.single()
    if(points.size>1)return DestinationInput.Unsupported
-   if(label.length in 2..120&&!label.startsWith("@"))return DestinationInput.Name(label)
+   if(label.length in 2..120&&!label.startsWith("@")){
+    coordinates(label)?.let{return it}
+    if(pair.matches(label))return DestinationInput.Unsupported
+    return DestinationInput.Name(label)
+   }
   }
   return DestinationInput.Unsupported
  }
@@ -91,7 +112,7 @@ internal object DestinationParser {
    return coordinates(center)?:DestinationInput.Unsupported
   }
   val urls=url.findAll(value).map{it.value.trimEnd('.',',',')',']')}.distinct().toList()
-  if(urls.isNotEmpty())return if(urls.size==1)fromUrl(urls.single())else DestinationInput.Unsupported
+  if(urls.isNotEmpty())return if(urls.size==1)parseRedirect(urls.single())else DestinationInput.Unsupported
   if(value.contains("://")||value.startsWith("www.",true))return DestinationInput.Unsupported
   return if(value.length<=120)DestinationInput.Name(value)else DestinationInput.Unsupported
  }
