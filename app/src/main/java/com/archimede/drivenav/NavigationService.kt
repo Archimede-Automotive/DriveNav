@@ -70,7 +70,7 @@ class NavigationService:Service(){
   if(intent?.action!=START||request==null){stopSelf();return START_NOT_STICKY}
   JourneyRegistry.pending=null
   try{
-   val manager=getSystemService(NotificationManager::class.java)
+   val manager=requireNotNull(getSystemService(NotificationManager::class.java))
    manager.createNotificationChannel(NotificationChannel(CHANNEL,"Navigazione attiva",NotificationManager.IMPORTANCE_LOW))
    val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
    val stop=PendingIntent.getService(this,1,Intent(this,NavigationService::class.java).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
