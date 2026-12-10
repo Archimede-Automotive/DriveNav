@@ -31,7 +31,7 @@ internal class ActiveJourneyController(
   monitor.claim(this,true)
   if(reminderPending)scope.launch{
    try{repeat(20){
-    if(voice.ready){voice.speak("Controlla i fari e allaccia le cinture.",request.volume);return@launch}
+    if(voice.ready){voice.speak("Accendi i fari e allaccia le cinture.",request.volume);return@launch}
     delay(200)
    }}finally{reminderPending=false}
   }
