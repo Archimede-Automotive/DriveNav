@@ -3,9 +3,9 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.Job
 
-/** Retains an already-started CPU calculation across activity recreation.
- * No background GPS, no guarantee after OS process death. */
-internal class RouteSession:ViewModel(){
+/** Process-local route state. The active journey outlives its Activity;
+ * no location or route is persisted and no automatic restart after process death. */
+internal class RouteState{
  val target=mutableStateOf<CityResult?>(null)
  val routeGeneration=mutableIntStateOf(0)
  val routes=mutableStateOf<List<RouteChoice>>(emptyList())
@@ -21,5 +21,17 @@ internal class RouteSession:ViewModel(){
  val progressState=mutableStateOf(ProgressState.WAITING)
  var trackedPreview:RoutePreview?=null
  var libraryKey:String?=null
- override fun onCleared(){routeJob.value?.cancel();super.onCleared()}
+ fun endJourney(){
+  routeGeneration.intValue++;routeJob.value?.cancel();routeJob.value=null
+  target.value=null;routes.value=emptyList();chosen.intValue=0;routeBusy.value=false
+  routeError.value=null;routePartial.value=false;routeProgress.value=null;progressState.value=ProgressState.WAITING
+  trackedPreview=null;overview.value=false;routeFollowing.value=false
+ }
+}
+internal class RouteSession:ViewModel(){
+ val state=JourneyRegistry.state
+ override fun onCleared(){
+  if(!state.routeFollowing.value){state.routeGeneration.intValue++;state.routeJob.value?.cancel();state.routeBusy.value=false}
+  super.onCleared()
+ }
 }

@@ -1,0 +1,137 @@
+package com.archimede.drivenav
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+
+/** Single owner of live tracking, reroute, TTS and arrival, independent of UI. */
+internal class ActiveJourneyController(
+ context:Context,private val request:JourneyRequest,private val state:RouteState,private val finish:()->Unit
+){
+ private val app=context.applicationContext
+ private val store=LibraryStore(app)
+ private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+ private val monitor=NavigationGps.monitor(app)
+ private val voice=OfflineVoice(app)
+ private var closed=false
+ private var active=true
+ private var preview:RoutePreview?=null
+ private var tracker:RouteProgressTracker?=null
+ private var deviation=DeviationEvidence()
+ private var arrival=ArrivalEvidence()
+ private var guidance=VoiceGuidance()
+ private var warning=SpeedWarning()
+ private var lastReroute=-60_000L
+ private var exitIndex:Int?=null
+ private var exit:HighwayExit?=null
+ private var reminderPending=request.reminder
+ private fun selected()=state.routes.value.getOrNull(state.chosen.intValue)?.route?.preview
+ fun start(){
+  monitor.claim(this,true)
+  if(reminderPending)scope.launch{
+   try{repeat(20){
+    if(voice.ready){voice.speak("Controlla i fari e allaccia le cinture.",request.volume);return@launch}
+    delay(200)
+   }}finally{reminderPending=false}
+  }
+  scope.launch{
+   snapshotFlow{monitor.reading.fix}.collectLatest{fix->if(active)process(fix)}
+  }
+ }
+ private fun trackerFor(route:RoutePreview):RouteProgressTracker{
+  if(preview!==route){
+   preview=route;tracker=RouteProgressTracker(route);deviation=DeviationEvidence();arrival=ArrivalEvidence()
+   guidance=VoiceGuidance();warning=SpeedWarning();exit=null;exitIndex=null
+  }
+  if(state.trackedPreview!==route){state.trackedPreview=route;state.routeProgress.value=null;state.progressState.value=ProgressState.WAITING}
+  return requireNotNull(tracker)
+ }
+ fun highwayExit(route:RoutePreview?,index:Int?,value:HighwayExit?){
+  if(active&&route===preview&&index!=null&&tracker?.maneuver(state.routeProgress.value)?.hint?.index==index){
+   exitIndex=index;exit=value
+  }
+ }
+ private suspend fun process(fix:GpsFix?){
+  val route=selected()?:return
+  val t=trackerFor(route)
+  if(fix==null||fix.accuracy>35f){
+   deviation=DeviationEvidence();arrival=ArrivalEvidence();state.progressState.value=ProgressState.WAITING
+   return
+  }
+  val before=state.routeProgress.value
+  val (matched,clear)=withContext(Dispatchers.Default){val m=t.match(fix,before);m to (m==null&&t.clearDeviation(fix,before))}
+  if(!active||selected()!==route)return
+  if(matched==null){
+   deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
+   state.progressState.value=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
+   arrival=ArrivalEvidence()
+   if(state.progressState.value==ProgressState.OFF_ROUTE&&!state.routeBusy.value&&SystemClock.elapsedRealtime()-lastReroute>=10000L)reroute()
+   return
+  }
+  if(state.routeBusy.value&&state.progressState.value in setOf(ProgressState.OFF_ROUTE,ProgressState.VERIFYING)){
+   state.routeGeneration.intValue++;state.routeJob.value?.cancel();state.routeBusy.value=false;state.routeError.value=null
+  }
+  deviation=DeviationEvidence();state.routeProgress.value=matched;state.progressState.value=ProgressState.ON_ROUTE
+  if(matched.elapsedNanos!=fix.elapsedNanos||state.routeBusy.value)return
+  val endpoint=route.points.lastOrNull()?:return
+  arrival=arrival.observe(fix,matched,endpoint,SystemClock.elapsedRealtimeNanos())
+  if(arrival.confirmed){
+   val near=ArrivalPolicy.distance(endpoint,RoutePoint(request.target.lat,request.target.lon))<=60
+   arrive(near);return
+  }
+  val raw=t.maneuver(matched)
+  val maneuver=raw?.let{it.copy(hint=it.hint.copy(highway=exit.takeIf{_->exitIndex==it.hint.index}))}
+  if(request.voiceEnabled&&!reminderPending&&!voice.busy){
+   guidance.candidate(maneuver,fix.speed)?.let{if(voice.speak(it.text,request.volume))guidance.mark(it)}
+  }
+  if(request.speedWarning&&request.voiceEnabled&&!reminderPending){
+   if(warning.observe(t.limit(matched),monitor.reading.kmh,fix.elapsedNanos)&&!voice.busy)voice.speak("Limite di velocità superato.",request.volume)
+  }
+ }
+ fun reroute(){
+  val from=monitor.reading.fix?:return
+  val previous=state.routes.value.getOrNull(state.chosen.intValue)?.route?:return
+  if(!active||state.routeBusy.value||from.accuracy>25f)return
+  lastReroute=SystemClock.elapsedRealtime()
+  if(request.voiceEnabled&&state.routeError.value==null)voice.speak("Ricalcolo del percorso.",request.volume,true)
+  val prefs=if(!previous.paid&&previous.tagsComplete)request.prefs.copy(toll=true)else request.prefs
+  val generation=++state.routeGeneration.intValue
+  state.routeBusy.value=true;state.routeError.value=null
+  state.routeJob.value=scope.launch{
+   try{
+    val result=DriveRouter(app,store).calculate(request.tree,RoutePoint(from.lat,from.lon),RoutePoint(request.target.lat,request.target.lon),prefs,single=true,shortOnly=previous.origin=="distance")
+    if(active&&generation==state.routeGeneration.intValue){
+     val choice=result.choices.firstOrNull();val next=choice?.route?.preview
+     val now=SystemClock.elapsedRealtimeNanos()
+     val recent=GpsPolicy.fresh(monitor.reading.fix,now)?.takeIf{now-it.elapsedNanos<=3_000_000_000L}
+     val validated=if(next!=null&&recent!=null)withContext(Dispatchers.Default){RouteProgressTracker(next).match(recent,null)}else null
+     if(active&&generation==state.routeGeneration.intValue){
+      if(choice!=null&&next!=null&&validated!=null&&monitor.reading.fix?.elapsedNanos?.let{it-validated.elapsedNanos in 0L..1_500_000_000L}==true){
+       state.trackedPreview=next;state.routeProgress.value=validated;state.progressState.value=ProgressState.ON_ROUTE
+       state.routes.value=listOf(choice);state.chosen.intValue=0;state.routePartial.value=result.partial;state.routeError.value=null
+      }else if(state.progressState.value!=ProgressState.ON_ROUTE)state.routeError.value="Nuovo percorso non ancora agganciato · riprovo"
+     }
+    }
+   }catch(e:CancellationException){throw e}
+   catch(_:Exception){if(active&&generation==state.routeGeneration.intValue)state.routeError.value="Ricalcolo non riuscito · riprovo"}
+   finally{if(generation==state.routeGeneration.intValue){state.routeBusy.value=false;lastReroute=SystemClock.elapsedRealtime()}}
+  }
+ }
+ private fun arrive(near:Boolean){
+  if(!active)return
+  active=false;monitor.release(this);state.endJourney()
+  val title=if(near)"Sei arrivato!" else "Fine del percorso"
+  val text=if(near)"Sei arrivato a destinazione." else "Sei arrivato al termine del percorso, vicino alla destinazione."
+  state.arrivalNotice.value=ArrivalNotice(title,request.target.name,SystemClock.elapsedRealtime()+5000L)
+  val spoken=request.voiceEnabled&&voice.speak(text,request.volume,true)
+  scope.launch{
+   if(spoken)withTimeoutOrNull(8000){snapshotFlow{voice.busy}.first{!it}}
+   finish()
+  }
+ }
+ fun end(){if(closed)return;active=false;state.endJourney();state.arrivalNotice.value=null;finish()}
+ fun close(){if(closed)return;closed=true;active=false;scope.cancel();monitor.release(this);voice.close()}
+}
