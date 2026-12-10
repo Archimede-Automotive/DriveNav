@@ -1,12 +1,8 @@
 package com.archimede.drivenav
 
-import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -109,21 +105,6 @@ private val categories=listOf(
   }
  }
  fun assign(slot:String){editingSlot=slot;updateQuery("");requester.requestFocus();keyboard?.show()}
- val voiceLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
-  if(result.resultCode==Activity.RESULT_OK){
-   val text=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-   if(!text.isNullOrBlank())updateQuery(text.take(120))
-  }
- }
- fun startVoice(){
-  clearFocus()
-  val intent=Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-   .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-   .putExtra(RecognizerIntent.EXTRA_LANGUAGE,"it-IT")
-   .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
-   .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1)
-  try{voiceLauncher.launch(intent)}catch(_:Exception){notice="Riconoscimento vocale non disponibile su questo dispositivo."}
- }
  fun paste(){
   val clipboard=context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
   val value=runCatching{clipboard?.primaryClip?.takeIf{it.itemCount==1}?.getItemAt(0)?.text?.toString()}.getOrNull()
@@ -177,8 +158,8 @@ private val categories=listOf(
    }
   }){Text("Risolvi link")}},dismissButton={TextButton(onClick={consent=false}){Text("Annulla")}})
  if(voiceConsent)AlertDialog(onDismissRequest={voiceConsent=false},title={Text("Ricerca vocale")},
-  text={Text("Il riconoscimento è fornito da Android. Preferiamo la modalità offline, ma il servizio scelto dal dispositivo potrebbe utilizzare Internet.")},
-  confirmButton={TextButton(onClick={voiceConsent=false;startVoice()}){Text("Parla")}},dismissButton={TextButton(onClick={voiceConsent=false}){Text("Annulla")}})
+  text={Text("La ricerca vocale sarà disponibile quando il motore locale sarà verificato. Nessun audio viene inviato a servizi esterni. Puoi digitare o incollare la destinazione.")},
+  confirmButton={TextButton(onClick={voiceConsent=false}){Text("OK")}})
  slotDialog?.let{slot->
   AlertDialog(onDismissRequest={slotDialog=null},title={Text(if(slot=="home")"Gestisci Casa" else "Gestisci Lavoro")},
    text={Text("La destinazione è salvata soltanto su questo dispositivo.")},
@@ -212,7 +193,6 @@ private val categories=listOf(
      Spacer(Modifier.width(9.dp))
      Column(Modifier.weight(1f)){
       Text(when(editingSlot){"home"->"Imposta Casa";"work"->"Imposta Lavoro";else->"Dove vuoi andare?"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-      if(!compact)Text("DRIVENAV  /  RICERCA",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
      }
      IconButton(onClick={if(editingSlot!=null){editingSlot=null;updateQuery("")}else close()},modifier=Modifier.size(48.dp)){
       Icon(painterResource(R.drawable.ic_nav_close),contentDescription="Chiudi ricerca")
