@@ -51,7 +51,7 @@ class MainActivity:ComponentActivity(){
   pipAllowed=enabled&&supportsPip()
   if(!supportsPip())return
   runCatching{
-   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16,9))
+   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4))
    if(android.os.Build.VERSION.SDK_INT>=31)builder.setAutoEnterEnabled(pipAllowed)
    setPictureInPictureParams(builder.build())
   }
@@ -59,7 +59,7 @@ class MainActivity:ComponentActivity(){
  override fun onUserLeaveHint(){
   super.onUserLeaveHint()
   if(android.os.Build.VERSION.SDK_INT<31&&pipAllowed&&JourneyRegistry.state.routeFollowing.value&&!isInPictureInPictureMode){
-   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16,9)).build())}
+   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4)).build())}
   }
  }
  override fun onPictureInPictureModeChanged(isInPictureInPictureMode:Boolean,newConfig:android.content.res.Configuration){
@@ -355,7 +355,7 @@ class MainActivity:ComponentActivity(){
     else->Column(if(searchOpen)body.imePadding() else body){
      if(inPip){MiniDrivingHeader(routeFollowing,progressState,routeBusy,maneuver,dark)}else if(routeFollowing){
       DrivingHeader(progressState,dark,routeBusy,maneuver)
-     }else Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     }else if(!searchOpen || !connected || selected==null) Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).heightIn(min=56.dp).clickable(enabled=connected){searchInitial="";searchSerial++;searchOpen=true}){
        Column(Modifier.padding(horizontal=16.dp,vertical=9.dp)){
         Text("Dove vuoi andare?",style=MaterialTheme.typography.titleMedium)
