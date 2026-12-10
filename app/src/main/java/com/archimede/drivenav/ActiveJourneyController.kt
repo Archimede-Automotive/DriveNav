@@ -31,7 +31,7 @@ internal class ActiveJourneyController(
   monitor.claim(this,true)
   if(reminderPending)scope.launch{
    try{repeat(20){
-    if(voice.ready){voice.speak("Controlla i fari e allaccia le cinture.",request.volume);return@launch}
+    if(voice.ready){voice.speak("Accendi i fari e allaccia le cinture.",request.volume);return@launch}
     delay(200)
    }}finally{reminderPending=false}
   }
@@ -58,16 +58,21 @@ internal class ActiveJourneyController(
   val route=selected()?:return
   val t=trackerFor(route)
   if(fix==null||fix.accuracy>35f){
-   deviation=DeviationEvidence();arrival=ArrivalEvidence();state.progressState.value=ProgressState.WAITING
+   deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
    return
   }
   val before=state.routeProgress.value
+  if(before!=null&&fix.elapsedNanos<=before.elapsedNanos)return
+  if(GpsPolicy.fresh(fix,SystemClock.elapsedRealtimeNanos())==null){
+   deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
+   return
+  }
   val (matched,clear)=withContext(Dispatchers.Default){val m=t.match(fix,before);m to (m==null&&t.clearDeviation(fix,before))}
   if(!active||selected()!==route)return
   if(matched==null){
    deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
    state.progressState.value=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
-   arrival=ArrivalEvidence()
+   arrival=ArrivalEvidence();warning=SpeedWarning()
    if(state.progressState.value==ProgressState.OFF_ROUTE&&!state.routeBusy.value&&SystemClock.elapsedRealtime()-lastReroute>=10000L)reroute()
    return
   }
@@ -88,12 +93,19 @@ internal class ActiveJourneyController(
   if(request.voiceEnabled&&!reminderPending&&!voice.busy){
    guidance.candidate(maneuver,fix.speed)?.let{if(voice.speak(it.text,request.volume))guidance.mark(it)}
   }
-  if(request.speedWarning&&request.voiceEnabled&&!reminderPending){
-   if(warning.observe(t.limit(matched),monitor.reading.kmh,fix.elapsedNanos)&&!voice.busy)voice.speak("Limite di velocità superato.",request.volume)
-  }
+  val limit=t.limit(matched)
+  val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
+  if(store.speedWarning()&&!reminderPending){
+   val approximate=store.approximateSpeedWarning()
+   val volume=store.voiceVolume()
+   if(warning.observe(limit,warningSpeed,fix.elapsedNanos,approximate,!voice.busy&&voice.ready&&volume>0f)){
+    if(!voice.speak(if(limit?.approximate==true)"Velocità superiore al limite indicativo." else "Limite cartografico superato.",volume))warning.retryUnspoken()
+   }
+  }else warning=SpeedWarning()
  }
  fun reroute(){
-  val from=monitor.reading.fix?:return
+  val startNanos=SystemClock.elapsedRealtimeNanos()
+  val from=GpsPolicy.fresh(monitor.reading.fix,startNanos)?.takeIf{startNanos-it.elapsedNanos<=3_000_000_000L}?:return
   val previous=state.routes.value.getOrNull(state.chosen.intValue)?.route?:return
   if(!active||state.routeBusy.value||from.accuracy>25f)return
   lastReroute=SystemClock.elapsedRealtime()
@@ -108,12 +120,27 @@ internal class ActiveJourneyController(
      val choice=result.choices.firstOrNull();val next=choice?.route?.preview
      val now=SystemClock.elapsedRealtimeNanos()
      val recent=GpsPolicy.fresh(monitor.reading.fix,now)?.takeIf{now-it.elapsedNanos<=3_000_000_000L}
-     val validated=if(next!=null&&recent!=null)withContext(Dispatchers.Default){RouteProgressTracker(next).match(recent,null)}else null
+     val candidateTracker=if(next!=null)withContext(Dispatchers.Default){RouteProgressTracker(next)}else null
+     var validated=if(candidateTracker!=null&&recent!=null)withContext(Dispatchers.Default){candidateTracker.match(recent,null)}else null
+     // If GPS advanced during validation, retry once using fresh evidence, never wider tolerances.
+     val later=monitor.reading.fix
+     val laterNow=SystemClock.elapsedRealtimeNanos()
+     if(candidateTracker!=null&&later!=null&&later.elapsedNanos>(recent?.elapsedNanos?:0L)&&
+      GpsPolicy.fresh(later,laterNow)!=null&&laterNow-later.elapsedNanos<=3_000_000_000L&&
+      (validated?.let{later.elapsedNanos-it.elapsedNanos>1_500_000_000L}?:true)){
+      validated=withContext(Dispatchers.Default){candidateTracker.match(later,null)}
+     }
+     val accepted=validated?.takeIf{RerouteAcceptance.fresh(it.elapsedNanos,monitor.reading.fix?.elapsedNanos,SystemClock.elapsedRealtimeNanos())}
      if(active&&generation==state.routeGeneration.intValue){
-      if(choice!=null&&next!=null&&validated!=null&&monitor.reading.fix?.elapsedNanos?.let{it-validated.elapsedNanos in 0L..1_500_000_000L}==true){
-       state.trackedPreview=next;state.routeProgress.value=validated;state.progressState.value=ProgressState.ON_ROUTE
+      if(choice!=null&&next!=null&&accepted!=null){
+       state.trackedPreview=next;state.routeProgress.value=accepted;state.progressState.value=ProgressState.ON_ROUTE
        state.routes.value=listOf(choice);state.chosen.intValue=0;state.routePartial.value=result.partial;state.routeError.value=null
-      }else if(state.progressState.value!=ProgressState.ON_ROUTE)state.routeError.value="Nuovo percorso non ancora agganciato · riprovo"
+      }else if(state.progressState.value!=ProgressState.ON_ROUTE)state.routeError.value=when{
+       next==null->"Nessun nuovo percorso disponibile · riprovo"
+       recent==null&&later==null->"GPS non disponibile · riprovo"
+       validated==null->"Nuovo percorso non agganciato · riprovo"
+       else->"Posizione cambiata durante il ricalcolo · riprovo"
+      }
      }
     }
    }catch(e:CancellationException){throw e}

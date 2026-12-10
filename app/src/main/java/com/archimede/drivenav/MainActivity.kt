@@ -51,7 +51,7 @@ class MainActivity:ComponentActivity(){
   pipAllowed=enabled&&supportsPip()
   if(!supportsPip())return
   runCatching{
-   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16,9))
+   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4))
    if(android.os.Build.VERSION.SDK_INT>=31)builder.setAutoEnterEnabled(pipAllowed)
    setPictureInPictureParams(builder.build())
   }
@@ -59,7 +59,7 @@ class MainActivity:ComponentActivity(){
  override fun onUserLeaveHint(){
   super.onUserLeaveHint()
   if(android.os.Build.VERSION.SDK_INT<31&&pipAllowed&&JourneyRegistry.state.routeFollowing.value&&!isInPictureInPictureMode){
-   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16,9)).build())}
+   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4)).build())}
   }
  }
  override fun onPictureInPictureModeChanged(isInPictureInPictureMode:Boolean,newConfig:android.content.res.Configuration){
@@ -67,7 +67,11 @@ class MainActivity:ComponentActivity(){
  }
  private fun receiveShare(source:android.content.Intent){
   if(source.action==android.content.Intent.ACTION_SEND && source.type=="text/plain"){
-   incomingShare=runCatching{source.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()?.takeIf{it.length in 1..4096}}.getOrNull()
+   incomingShare=runCatching{
+     val extra=source.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()?.takeIf{it.isNotBlank()}
+     val clip=source.clipData?.takeIf{it.itemCount==1}?.getItemAt(0)?.text?.toString()?.takeIf{it.isNotBlank()}
+     (extra?:clip)?.takeIf{it.length in 1..4096}
+    }.getOrNull()
    setIntent(android.content.Intent(this,MainActivity::class.java))
   }
  }
@@ -132,6 +136,8 @@ class MainActivity:ComponentActivity(){
  var voiceEnabled by remember{mutableStateOf(store.voiceEnabled())}
  var voiceVolume by remember{mutableFloatStateOf(store.voiceVolume())}
  var speedWarningEnabled by remember{mutableStateOf(store.speedWarning())}
+ var visualSpeedWarning by remember{mutableStateOf(store.visualSpeedWarning())}
+ var approximateSpeedWarning by remember{mutableStateOf(store.approximateSpeedWarning())}
  var gpsEnabled by rememberSaveable{mutableStateOf(store.gpsEnabled(preciseGpsAllowed(context)))}
  var pendingRoute by remember{mutableStateOf(false)}
  var gestureTick by remember{mutableIntStateOf(0)}
@@ -152,7 +158,7 @@ class MainActivity:ComponentActivity(){
  val rawManeuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null&&session.trackedPreview===activePreview)tracker?.maneuver(routeProgress) else null
  var exitInfo by remember(activePreview,rawManeuver?.hint?.index){mutableStateOf<HighwayExit?>(null)}
  val maneuver=rawManeuver?.let{it.copy(hint=it.hint.copy(highway=exitInfo))}
- val roadLimit=if(progressState==ProgressState.ON_ROUTE&&session.trackedPreview===activePreview&&gps.fix!=null)tracker?.limit(routeProgress)else null
+ val roadLimit=if(progressState==ProgressState.ON_ROUTE&&!routeBusy&&session.trackedPreview===activePreview&&SpeedAdvisoryPolicy.currentMatch(gps.fix,routeProgress?.elapsedNanos,android.os.SystemClock.elapsedRealtimeNanos()))tracker?.limit(routeProgress)else null
  LaunchedEffect(routeFollowing,following,overview,gestureTick,gestureActive,screen,endDialog,showDrivingControls){
   if(routeFollowing&&!gestureActive&&screen=="map"&&!endDialog&&(showDrivingControls||!following||overview)){
    delay(10_000L);showDrivingControls=false;overview=false;if(!following&&gpsEnabled){following=true;recenter++}
@@ -324,7 +330,16 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Itinerari",style=MaterialTheme.typography.titleLarge)
       RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
-      ListItem(headlineContent={Text("Avviso vocale limite velocità")},supportingContent={Text("Solo limiti cartografici non approssimati")},trailingContent={Switch(checked=speedWarningEnabled,onCheckedChange={speedWarningEnabled=it;store.setSpeedWarning(it)})})
+      ListItem(headlineContent={Text("Avviso visivo limite velocità")},trailingContent={Switch(checked=visualSpeedWarning,onCheckedChange={visualSpeedWarning=it;store.setVisualSpeedWarning(it)})})
+      ListItem(headlineContent={Text("Avviso acustico limite velocità")},supportingContent={Text("Indipendente dalla voce delle manovre; usa il volume voce locale.")},trailingContent={Switch(checked=speedWarningEnabled,onCheckedChange={speedWarningEnabled=it;store.setSpeedWarning(it)})})
+      ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Facoltativi, distinti dai limiti cartografici non approssimati. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
+      Text("Soglia di notifica: +3 km/h; non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
+      OutlinedButton(enabled=!routeFollowing&&!routeBusy,onClick={
+       try{
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).setClassName("com.archimede.driveroad","com.archimede.driveroad.manager.ManagerActivity").addCategory(android.content.Intent.CATEGORY_LAUNCHER))
+       }catch(_:Exception){android.widget.Toast.makeText(context,"DriveRoad non disponibile",android.widget.Toast.LENGTH_SHORT).show()}
+      }){Text("Apri DriveRoad")}
+      Text("Segnalazioni personali da fermo. Nessun dato del percorso inviato; disponibile fuori dalla navigazione attiva.",style=MaterialTheme.typography.bodySmall)
       ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice?.ready==true)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice?.stop()})})
       Text("Volume voce · "+(voiceVolume*100).toInt()+"%")
       Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice?.stop()})
@@ -348,14 +363,14 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.13",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night "+remember(context){runCatching{context.packageManager.getPackageInfo(context.packageName,0).versionName}.getOrNull().orEmpty()},style=MaterialTheme.typography.titleMedium)
       Text("Navigazione offline con ricerca universale, guida vocale locale e ricalcolo. Link Google Maps abbreviati: rete solo su conferma. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
     else->Column(if(searchOpen)body.imePadding() else body){
      if(inPip){MiniDrivingHeader(routeFollowing,progressState,routeBusy,maneuver,dark)}else if(routeFollowing){
       DrivingHeader(progressState,dark,routeBusy,maneuver)
-     }else Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     }else if(!searchOpen || !connected || selected==null) Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).heightIn(min=56.dp).clickable(enabled=connected){searchInitial="";searchSerial++;searchOpen=true}){
        Column(Modifier.padding(horizontal=16.dp,vertical=9.dp)){
         Text("Dove vuoi andare?",style=MaterialTheme.typography.titleMedium)
@@ -367,7 +382,7 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it;JourneyRegistry.controller?.highwayExit(activePreview,rawManeuver?.hint?.index,it)},miniMode=inPip)
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it;JourneyRegistry.controller?.highwayExit(activePreview,rawManeuver?.hint?.index,it)},miniMode=inPip,speedAdvisory=if(visualSpeedWarning)SpeedAdvisoryPolicy.classify(roadLimit,SpeedAdvisoryPolicy.freshSpeed(gps.fix,android.os.SystemClock.elapsedRealtimeNanos()),approximateSpeedWarning)else SpeedAdvisory.NONE)
         if(!inPip)arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
         if(!inPip&&!routeFollowing&&target==null&&!searchOpen)routeError?.let{message->Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface){Text(message,modifier=Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error)}}
         if(!inPip&&routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))

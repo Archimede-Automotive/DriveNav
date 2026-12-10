@@ -13,21 +13,44 @@ internal object RoadIntelligence{
   return RoadLimit(n,n in 5..99 && n%10==0)
  }
 }
+internal enum class SpeedAdvisory { NONE, MAP_LIMIT, INDICATIVE }
+internal object SpeedAdvisoryPolicy {
+ fun currentMatch(fix:GpsFix?,matchedNanos:Long?,nowNanos:Long):Boolean {
+  val f=GpsPolicy.fresh(fix,nowNanos)?:return false
+  return matchedNanos==f.elapsedNanos && nowNanos-f.elapsedNanos<=3_000_000_000L && f.accuracy<=25f
+ }
+ fun freshSpeed(fix:GpsFix?,nowNanos:Long):Int? {
+  val f=GpsPolicy.fresh(fix,nowNanos)?:return null
+  if(nowNanos-f.elapsedNanos>3_000_000_000L||f.accuracy>12f)return null
+  return GpsPolicy.kmh(f)
+ }
+ fun classify(road:RoadLimit?,speed:Int?,allowApproximate:Boolean):SpeedAdvisory {
+  if(road==null||speed==null||speed<=road.kmh+3)return SpeedAdvisory.NONE
+  return if(road.approximate) {
+   if(allowApproximate)SpeedAdvisory.INDICATIVE else SpeedAdvisory.NONE
+  }else SpeedAdvisory.MAP_LIMIT
+ }
+}
 internal class SpeedWarning{
  private var limit:RoadLimit?=null
  private var since=0L
  private var last=0L
  private var alerted=false
- fun observe(road:RoadLimit?,speed:Int?,nanos:Long):Boolean{
-  if(road!=limit||speed==null||road==null||road.approximate||nanos<=0||nanos-last>3_000_000_000L){
-   limit=road;since=0;alerted=false;last=0
+ /** Synchronous TTS submission failed; retain evidence but allow a later fresh sample to retry. */
+ fun retryUnspoken(){alerted=false}
+ fun observe(road:RoadLimit?,speed:Int?,nanos:Long,allowApproximate:Boolean=false,canAlert:Boolean=true):Boolean{
+  // Invalid and out-of-order observations cannot accumulate duration or re-arm an alert.
+  if(nanos<=0 || nanos<last){since=0;return false}
+  if(road!=limit||speed==null||road==null||(road.approximate&&!allowApproximate)||nanos-last>3_000_000_000L){
+   limit=road;since=0;alerted=false
   }
-  if(road==null||road.approximate||speed==null||nanos<=last)return false
+  if(nanos==last)return false
   last=nanos
+  if(road==null||(road.approximate&&!allowApproximate)||speed==null)return false
   if(speed<=road.kmh){since=0;alerted=false;return false}
   if(speed<=road.kmh+3){since=0;return false}
   if(since==0L)since=nanos
-  if(!alerted&&nanos-since>=3_000_000_000L){alerted=true;return true}
+  if(canAlert&&!alerted&&nanos-since>=3_000_000_000L){alerted=true;return true}
   return false
  }
 }

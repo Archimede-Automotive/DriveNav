@@ -57,6 +57,14 @@ internal object DestinationParser {
    if(value.length in 2..120)return DestinationInput.Name(value)
    return DestinationInput.Unsupported
   }
+  if(path.startsWith("/maps/search/")){
+   val label=path.removePrefix("/maps/search/").substringBefore('/').replace('+',' ').trim()
+   if(label.length in 2..120&&!label.startsWith("@")){
+    coordinates(label)?.let{return it}
+    if(pair.matches(label))return DestinationInput.Unsupported
+    return DestinationInput.Name(label)
+   }
+  }
   if(path.startsWith("/maps/place/")){
    val label=path.removePrefix("/maps/place/").substringBefore('/').replace('+',' ').trim().take(120)
    val points=dataPoint.findAll(path).mapNotNull{point(it.groupValues[1],it.groupValues[2],label.ifBlank{"Luogo condiviso"})}.distinctBy{it.lat to it.lon}.toList()

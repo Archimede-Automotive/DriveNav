@@ -4,11 +4,11 @@ import kotlin.math.*
 
 internal enum class ManeuverKind(val instruction:String){
  STRAIGHT("Prosegui dritto"),LEFT("Svolta a sinistra"),RIGHT("Svolta a destra"),
- SLIGHT_LEFT("Tieni leggermente a sinistra"),SLIGHT_RIGHT("Tieni leggermente a destra"),
+ SLIGHT_LEFT("Svolta leggermente a sinistra"),SLIGHT_RIGHT("Svolta leggermente a destra"),
  SHARP_LEFT("Svolta stretta a sinistra"),SHARP_RIGHT("Svolta stretta a destra"),
- KEEP_LEFT("Mantieni la sinistra"),KEEP_RIGHT("Mantieni la destra"),
+ KEEP_LEFT("Mantieniti a sinistra"),KEEP_RIGHT("Mantieniti a destra"),
  EXIT_LEFT("Prendi l'uscita a sinistra"),EXIT_RIGHT("Prendi l'uscita a destra"),
- UTURN("Fai inversione"),ROUNDABOUT("Rotatoria")
+ UTURN("Fai inversione di marcia"),ROUNDABOUT("Rotatoria")
 }
 internal data class RouteManeuver(val index:Int,val endIndex:Int,val kind:ManeuverKind,val exit:Int=0,val clockwise:Boolean=false,val exitAngle:Float=Float.NaN,val motorwayExit:Boolean=false,val highway:HighwayExit?=null)
 internal data class ManeuverAhead(val hint:RouteManeuver,val metres:Int,val extent:Int,val inside:Boolean,val next:RouteManeuver?=null){

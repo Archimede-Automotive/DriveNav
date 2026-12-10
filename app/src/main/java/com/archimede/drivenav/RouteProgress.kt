@@ -31,8 +31,8 @@ internal class RouteProgressTracker(private val route:RoutePreview){
  private val times=route.nodeTimes.takeIf{t->t.size==points.size && t.size>=2 && t.all{it.isFinite()} && t.last()>t.first() && t.indices.drop(1).all{t[it]>=t[it-1]}}
  fun maneuver(progress:RouteProgress?):ManeuverAhead?=progress?.let{ManeuverPolicy.next(route.maneuvers,cumulative,it.along)}
  fun match(fix:GpsFix,previous:RouteProgress?):RouteProgress?{
-  if(points.size<2 || cumulative.last()<=0 || !fix.accuracy.isFinite() || fix.accuracy !in 0.1f..35f)return null
-  if(previous!=null&&fix.elapsedNanos<=previous.elapsedNanos)return previous
+  if(points.size<2 || cumulative.last()<=0 || GpsPolicy.fresh(fix,fix.elapsedNanos)==null || fix.accuracy>35f)return null
+  if(previous!=null&&fix.elapsedNanos<=previous.elapsedNanos)return null
   val tolerance=(fix.accuracy*1.25+5).coerceIn(10.0,28.0)
   val age=previous?.let{((fix.elapsedNanos-it.elapsedNanos)/1e9).coerceIn(0.0,120.0)}?:0.0
   val speed=fix.speed?.takeIf{it.isFinite()&&it>=0}?.toDouble()?:20.0
@@ -80,7 +80,8 @@ internal class RouteProgressTracker(private val route:RoutePreview){
 internal fun RoutePreview.remainingPoints(progress:RouteProgress?):List<RoutePoint>{
  if(progress==null)return points
  if(progress.segment !in 0 until points.lastIndex)return points
- if(progress.metres==0)return emptyList()
+ // Rounded distance may reach zero while a short real segment remains.
+ if(progress.segment==points.lastIndex-1&&progress.fraction>=1.0)return emptyList()
  return listOf(progress.point)+points.subList(progress.segment+1,points.size)
 }
 

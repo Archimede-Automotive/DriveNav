@@ -1,10 +1,10 @@
 name: Android CI
 on:
   push:
-    branches: [main]
+    branches: [main, feature/offline-privacy-20261210]
     paths: ['app/**','*.gradle.kts','gradle.properties','.github/workflows/android.yml']
   pull_request:
-    branches: [main]
+    branches: [main, 'feature/0.3.13-smart-navigation']
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 jobs:
   build:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation')
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' || (github.event.pull_request.head.ref == 'feature/offline-privacy-20261210' && github.event.pull_request.base.ref == 'feature/0.3.13-smart-navigation')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -59,7 +59,8 @@ jobs:
           if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.(ACCESS_(FINE|COARSE)_LOCATION|FOREGROUND_SERVICE_LOCATION)"; then exit 1; fi
       - name: Check release version without overwriting
         id: release_check
-        if: ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main'))
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -73,7 +74,8 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Sign and verify permanent certificate
-        if: ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) && steps.release_check.outputs.exists == 'false'
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test')) && steps.release_check.outputs.exists == 'false'
         env:
           KEYSTORE_B64: ${{ secrets.DRIVENAV_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.DRIVENAV_STORE_PASSWORD }}
@@ -93,24 +95,27 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/drivenav.p12" --ks-key-alias drivenav --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "DriveNav-$version-test.apk" app/build/outputs/apk/debug/app-debug.apk
           "$tools/apksigner" verify --verbose --print-certs "DriveNav-$version-test.apk" | tee "$RUNNER_TEMP/cert.txt"
+          [[ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt")" == 1 ]]
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/cert.txt"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Publish test release
         id: publish_release
-        if: ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) && steps.release_check.outputs.exists == 'false'
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test')) && steps.release_check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 1; fi
           sha=$(git rev-parse HEAD)
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             head_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/feature/0.3.13-smart-navigation" --jq .commit.sha)
           else
-            head_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+            branch="${GITHUB_REF#refs/heads/}"
+            head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)
           fi
           if [[ "$head_sha" != "$sha" ]]; then echo "::error::Target branch advanced; refusing stale release."; exit 1; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$sha" --title "DriveNav $VERSION – Test" --notes "Signed Smart Navigation / Premium Search candidate. Existing maps preserved. Physical search, Google Maps sharing, foreground navigation service and PiP validation pending." --prerelease
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$sha" --title "DriveNav $VERSION – Test" --notes "Signed test candidate: copied Italian addresses, explicit indicative street fallback when civic is missing, Google Maps sharing and dynamic installed-version display. Existing maps preserved. Pegognaga audit found street records but no verified civic 12. Physical sharing and search retest pending." --prerelease
       - name: Mirror verified latest APK to private Google Drive
         if: steps.publish_release.outcome == 'success'
         env:

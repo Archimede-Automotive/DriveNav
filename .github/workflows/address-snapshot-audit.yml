@@ -1,0 +1,24 @@
+name: Offline address snapshot audit
+on:
+  push:
+    branches: [feature/offline-privacy-20261210]
+    paths: ['scripts/audit_address_snapshot.py','.github/workflows/address-snapshot-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit existing pinned search data, no artifact upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/address-audit"
+          gh release download data-IT-47306287174 --pattern 'DriveNav-Italia-01-di-02.zip' --pattern manifest-library.json --dir "$RUNNER_TEMP/address-audit"
+          python3 scripts/audit_address_snapshot.py "$RUNNER_TEMP/address-audit/DriveNav-Italia-01-di-02.zip" "$RUNNER_TEMP/address-audit/manifest-library.json" "$RUNNER_TEMP/address-audit"
+          rm -rf "$RUNNER_TEMP/address-audit"
