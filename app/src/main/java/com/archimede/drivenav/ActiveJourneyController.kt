@@ -75,6 +75,7 @@ internal class ActiveJourneyController(
    state.routeGeneration.intValue++;state.routeJob.value?.cancel();state.routeBusy.value=false;state.routeError.value=null
   }
   deviation=DeviationEvidence();state.routeProgress.value=matched;state.progressState.value=ProgressState.ON_ROUTE
+  if(state.routeError.value=="Verifica posizione non riuscita")state.routeError.value=null
   if(matched.elapsedNanos!=fix.elapsedNanos||state.routeBusy.value)return
   val endpoint=route.points.lastOrNull()?:return
   arrival=arrival.observe(fix,matched,endpoint,SystemClock.elapsedRealtimeNanos())
@@ -83,7 +84,7 @@ internal class ActiveJourneyController(
    arrive(near);return
   }
   val raw=t.maneuver(matched)
-  val maneuver=raw?.let{it.copy(hint=it.hint.copy(highway=exit.takeIf{_->exitIndex==it.hint.index}))}
+  val maneuver=raw?.let{it.copy(hint=it.hint.copy(highway=if(exitIndex==it.hint.index)exit else null))}
   if(request.voiceEnabled&&!reminderPending&&!voice.busy){
    guidance.candidate(maneuver,fix.speed)?.let{if(voice.speak(it.text,request.volume))guidance.mark(it)}
   }

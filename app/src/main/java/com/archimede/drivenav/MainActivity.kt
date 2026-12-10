@@ -129,7 +129,6 @@ class MainActivity:ComponentActivity(){
  var miniEnabled by remember{mutableStateOf(store.miniCockpit())}
  val pipSupported=remember{context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)}
  LaunchedEffect(routeFollowing,miniEnabled,pipSupported){configurePip(routeFollowing&&miniEnabled&&pipSupported)}
- LaunchedEffect(inPip){if(inPip){searchOpen=false;endDialog=false;filterDialog=false;screen="map";overview=false;following=true;recenter++}}
  var voiceEnabled by remember{mutableStateOf(store.voiceEnabled())}
  var voiceVolume by remember{mutableFloatStateOf(store.voiceVolume())}
  var speedWarningEnabled by remember{mutableStateOf(store.speedWarning())}
@@ -139,6 +138,7 @@ class MainActivity:ComponentActivity(){
  var gpsPermission by remember{mutableStateOf(preciseGpsAllowed(context))}
  var following by rememberSaveable{mutableStateOf(gpsEnabled)}
  var recenter by remember{mutableIntStateOf(0)}
+ LaunchedEffect(inPip){if(inPip){searchOpen=false;endDialog=false;filterDialog=false;screen="map";overview=false;following=true;recenter++}}
  val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->
   gpsPermission=result[Manifest.permission.ACCESS_FINE_LOCATION]==true || preciseGpsAllowed(context)
   if(gpsPermission){gpsEnabled=true;store.setGpsEnabled(true);if(!pendingRoute){following=true;recenter++}}
@@ -258,7 +258,7 @@ class MainActivity:ComponentActivity(){
  BackHandler(searchOpen||screen!="map"||routeFollowing||routeBusy){if(!importing){if(searchOpen){searchOpen=false;searchInitial=""}else if(screen!="map")screen="map" else if(routeFollowing)endDialog=true else minimize()}}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
-  if(incomingShare!=null&&(routeFollowing||importing||(!connected&&!busy&&(uri==null||status?.error!=null))))AlertDialog(onDismissRequest=consumeShare,title={Text("Destinazione ricevuta")},text={Text(if(routeFollowing)"La navigazione attuale resta attiva. Termina il viaggio e condividi di nuovo il luogo." else "Attendi la libreria offline, poi condividi nuovamente il luogo.")},confirmButton={TextButton(onClick=consumeShare){Text("OK")}})
+  if(!inPip&&incomingShare!=null&&(routeFollowing||importing||(!connected&&!busy&&(uri==null||status?.error!=null))))AlertDialog(onDismissRequest=consumeShare,title={Text("Destinazione ricevuta")},text={Text(if(routeFollowing)"La navigazione attuale resta attiva. Termina il viaggio e condividi di nuovo il luogo." else "Attendi la libreria offline, poi condividi nuovamente il luogo.")},confirmButton={TextButton(onClick=consumeShare){Text("OK")}})
   if(filterDialog)AlertDialog(onDismissRequest={filterDialog=false},title={Text("Preferenze itinerario")},text={RoutePreferences(draftPrefs){draftPrefs=it}},confirmButton={Button(onClick={routePrefs=draftPrefs;store.setRoutePrefs(routePrefs);filterDialog=false;clearRoute();calculateRoute()}){Text("Calcola")}},dismissButton={TextButton(onClick={filterDialog=false}){Text("Chiudi")}})
   if(endDialog&&!inPip)EndRouteDialog(target?.name.orEmpty(),routeProgress,dark,{endDialog=false},{endRoute()})
   Scaffold(contentWindowInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)){padding->
@@ -338,7 +338,7 @@ class MainActivity:ComponentActivity(){
       ListItem(headlineContent={Text("Prospettiva 3D")},trailingContent={Switch(checked=perspective,onCheckedChange={perspective=it;store.setPerspective(it)})})
       ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("In primo piano e, soltanto durante un itinerario attivo, in background. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
       Text(gps.diagnostic,style=MaterialTheme.typography.bodyMedium)
-      Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti stradali non sono ancora disponibili; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
+      Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti cartografici, se disponibili, sono indicativi; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
       Text("Aspetto",style=MaterialTheme.typography.titleLarge)
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -349,7 +349,7 @@ class MainActivity:ComponentActivity(){
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
       Text("DriveNav · Fiesta Night 0.3.13",style=MaterialTheme.typography.titleMedium)
-      Text("Navigazione offline con svolte visive, ricerca avanzata Nord Italia e ricalcolo. Tariffari, limiti, corsie e guida vocale delle manovre ancora da integrare. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
+      Text("Navigazione offline con ricerca universale, guida vocale locale e ricalcolo. Link Google Maps abbreviati: rete solo su conferma. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
     else->Column(if(searchOpen)body.imePadding() else body){
@@ -368,15 +368,15 @@ class MainActivity:ComponentActivity(){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
         OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it;JourneyRegistry.controller?.highwayExit(activePreview,rawManeuver?.hint?.index,it)},miniMode=inPip)
-        if(searchOpen&&!routeFollowing&&!inPip)key(searchSerial){
-         PremiumSearchPanel(store,selected,Modifier.fillMaxSize(),gps.fix?.let{RoutePoint(it.lat,it.lon)},searchInitial,{searchOpen=false;searchInitial=""}){item->
-          clearRoute();target=item;following=false;camera=null;searchOpen=false;searchInitial=""
-         }
-        }
         if(!inPip)arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
         if(!inPip&&routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))
         if(!inPip&&showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
+        }
+        if(searchOpen&&!routeFollowing&&!inPip)key(searchSerial){
+         PremiumSearchPanel(store,selected,Modifier.fillMaxSize(),gps.fix?.let{RoutePoint(it.lat,it.lon)},searchInitial,{searchOpen=false;searchInitial=""}){item->
+          clearRoute();target=item;following=false;camera=null;searchOpen=false;searchInitial=""
+         }
         }
        }
       }
