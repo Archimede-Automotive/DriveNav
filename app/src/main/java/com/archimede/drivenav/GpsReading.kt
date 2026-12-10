@@ -48,6 +48,8 @@ internal class GpsMonitor(context:Context){
  private var raw:GpsFix?=null
  private var satellites:Pair<Int,Int>?=null
  private var status="GPS disattivato"
+ private val fixFlow=kotlinx.coroutines.flow.MutableStateFlow<GpsFix?>(null)
+ val fixes:kotlinx.coroutines.flow.StateFlow<GpsFix?> get()=fixFlow
  var reading by mutableStateOf(GpsReading(null,null,status))
   private set
  private val tick=object:Runnable{
@@ -77,7 +79,7 @@ internal class GpsMonitor(context:Context){
   val fix=if(preciseGpsAllowed(app)&&!lease.idle())GpsPolicy.fresh(raw,now) else null
   val label=if(fix!=null)"GPS attivo" else if(status=="GPS attivo")"Ricerca GPS…" else status
   val diagnostic=(fix?.let{"Precisione stimata: ±"+kotlin.math.round(it.accuracy).toInt()+" m · età: "+((now-it.elapsedNanos)/1_000_000_000L)+" s"}?:label)+(satellites?.let{" · Satelliti usati: "+it.first+"/"+it.second}?:"")
-  reading=GpsReading(fix,GpsPolicy.kmh(fix),label,diagnostic)
+  reading=GpsReading(fix,GpsPolicy.kmh(fix),label,diagnostic);fixFlow.value=fix
  }
  fun claim(token:Any,priority:Boolean=false){
   if(!lease.claim(token,priority))return

@@ -143,10 +143,11 @@ private val categories=listOf(
     try{
      delay(220)
      val mode=if(category==null)SearchFilter.ALL else SearchFilter.PLACES
+     val nearbyOrigin=categoryOrigin
      val found=withContext(Dispatchers.IO){
       val cities=if(mode==SearchFilter.ALL)CityCatalog(context,store,tree).search(term) else emptyList()
-      val details=if(indexReady)index.search(term,categoryOrigin?:normalOrigin,mode) else emptyList()
-      val local=categoryOrigin?.let{center->details.filter{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))<=50_000.0}.sortedBy{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))}}?:details
+      val details=if(indexReady)index.search(term,nearbyOrigin?:normalOrigin,mode) else emptyList()
+      val local=nearbyOrigin?.let{center->details.filter{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))<=50_000.0}.sortedBy{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))}}?:details
       SearchPolicy.merge(cities,local,term)
      }
      results=found
@@ -187,7 +188,7 @@ private val categories=listOf(
  BoxWithConstraints(modifier){
   val wide=maxWidth>=560.dp&&maxWidth>maxHeight*1.25f
   val compact=maxHeight<280.dp
-  val height by animateDpAsState(if(wide)maxHeight else maxHeight*(if(expanded)0.86f else 0.72f),label="searchPanelHeight")
+  val height by animateDpAsState(if(wide)maxHeight else maxHeight*(if(expanded)0.80f else 0.66f),label="searchPanelHeight")
   val panelWidth=if(wide)maxWidth*0.56f else maxWidth
   val shape=if(wide)RoundedCornerShape(topStart=24.dp,bottomStart=24.dp) else RoundedCornerShape(topStart=28.dp,topEnd=28.dp)
   Surface(
@@ -257,7 +258,7 @@ private val categories=listOf(
          },shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.primary.copy(alpha=if(enabled)0.09f else 0.035f)){
           Column(Modifier.padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
            Icon(painterResource(quick.icon),contentDescription=null,modifier=Modifier.size(25.dp),tint=if(enabled)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha=0.38f))
-           Text(quick.label,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+           Text(quick.label,style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
           }
          }
         }
@@ -311,7 +312,7 @@ private val categories=listOf(
        linkError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
       }
      }
-     if(parsed is DestinationInput.Name&&q.startsWith("https")&&results.isNotEmpty())item{Text("Verifica il luogo tra i risultati offline: il link non contiene coordinate certe.",style=MaterialTheme.typography.bodySmall)}
+     if(parsed is DestinationInput.Name&&q.contains("https://",ignoreCase=true)&&results.isNotEmpty())item{Text("Verifica il luogo tra i risultati offline: il link non contiene coordinate certe.",style=MaterialTheme.typography.bodySmall)}
      if(!busy&&!preparing&&error!=null)item{Text(error.orEmpty(),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
      items(results){item->
       val label=(when(item.kind){"ADDRESS"->"Indirizzo · ";"STREET"->"Via · ";"POI"->"Luogo · ";else->""})+

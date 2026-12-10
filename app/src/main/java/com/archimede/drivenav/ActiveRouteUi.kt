@@ -209,3 +209,30 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
   if(hint.exit>0)Text(hint.exit.toString(),fontSize=numberSize.sp,fontWeight=FontWeight.Bold,color=tint)
  }
 }
+
+@Composable internal fun MiniDrivingHeader(active:Boolean,state:ProgressState,rerouting:Boolean,maneuver:ManeuverAhead?,dark:Boolean){
+ val c=cockpit(dark)
+ Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth()){
+  Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+   if(active&&state==ProgressState.ON_ROUTE&&!rerouting&&maneuver!=null){
+    ManeuverGlyph(maneuver.hint,c.accent,Modifier.size(28.dp),12)
+    Column(Modifier.weight(1f)){
+     Text(if(maneuver.inside&&maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else if(maneuver.metres<1000)"${maneuver.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",maneuver.metres/1000.0),fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1)
+     Text(maneuver.instruction,fontSize=10.sp,color=c.accent,maxLines=1,overflow=TextOverflow.Ellipsis)
+    }
+   }else{
+    Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=c.accent,modifier=Modifier.size(24.dp))
+    Text(if(!active)"Viaggio terminato" else if(rerouting)"Ricalcolo…" else when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca GPS…";ProgressState.VERIFYING->"Verifica itinerario";ProgressState.OFF_ROUTE->"Fuori percorso"},fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+   }
+  }
+ }
+}
+@Composable internal fun MiniRouteFooter(progress:RouteProgress?,dark:Boolean){
+ val c=cockpit(dark)
+ Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth()){
+  Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){
+   Text(progress?.let{"${(it.seconds+59)/60} min"}?:"— min",fontSize=11.sp,fontWeight=FontWeight.Bold)
+   Text(progress?.let{if(it.metres<1000)"${it.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",it.metres/1000.0)}?:"— km",fontSize=11.sp)
+  }
+ }
+}

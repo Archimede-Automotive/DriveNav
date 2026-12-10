@@ -44,6 +44,27 @@ import org.maplibre.android.camera.CameraPosition
 
 class MainActivity:ComponentActivity(){
  private var incomingShare by mutableStateOf<String?>(null)
+ private var pipActive by mutableStateOf(false)
+ private var pipAllowed=false
+ private fun supportsPip()=packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+ private fun configurePip(enabled:Boolean){
+  pipAllowed=enabled&&supportsPip()
+  if(!supportsPip())return
+  runCatching{
+   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16,9))
+   if(android.os.Build.VERSION.SDK_INT>=31)builder.setAutoEnterEnabled(pipAllowed)
+   setPictureInPictureParams(builder.build())
+  }
+ }
+ override fun onUserLeaveHint(){
+  super.onUserLeaveHint()
+  if(android.os.Build.VERSION.SDK_INT<31&&pipAllowed&&JourneyRegistry.state.routeFollowing.value&&!isInPictureInPictureMode){
+   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16,9)).build())}
+  }
+ }
+ override fun onPictureInPictureModeChanged(isInPictureInPictureMode:Boolean,newConfig:android.content.res.Configuration){
+  super.onPictureInPictureModeChanged(isInPictureInPictureMode,newConfig);pipActive=isInPictureInPictureMode
+ }
  private fun receiveShare(source:android.content.Intent){
   if(source.action==android.content.Intent.ACTION_SEND && source.type=="text/plain"){
    incomingShare=runCatching{source.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()?.takeIf{it.length in 1..4096}}.getOrNull()
@@ -56,13 +77,14 @@ class MainActivity:ComponentActivity(){
   super.onCreate(savedInstanceState)
   val store=LibraryStore(this)
   val session=ViewModelProvider(this)[RouteSession::class.java]
+  pipActive=isInPictureInPictureMode
   if(savedInstanceState==null)receiveShare(intent)
-  setContent { DriveNavScreen(store,session.state,session.viewModelScope,incomingShare,{incomingShare=null}){moveTaskToBack(true)} }
+  setContent { DriveNavScreen(store,session.state,session.viewModelScope,incomingShare,{incomingShare=null},pipActive,{configurePip(it)}){moveTaskToBack(true)} }
  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun DriveNavScreen(store:LibraryStore,session:RouteState,previewScope:kotlinx.coroutines.CoroutineScope,incomingShare:String?,consumeShare:()->Unit,minimize:()->Unit){
+@Composable private fun DriveNavScreen(store:LibraryStore,session:RouteState,previewScope:kotlinx.coroutines.CoroutineScope,incomingShare:String?,consumeShare:()->Unit,inPip:Boolean,configurePip:(Boolean)->Unit,minimize:()->Unit){
  var uri by remember{mutableStateOf(store.selected())}
  var revision by remember{mutableIntStateOf(0)}
  var status by remember{mutableStateOf<LibraryStatus?>(null)}
@@ -71,8 +93,8 @@ class MainActivity:ComponentActivity(){
  var theme by remember{mutableStateOf(store.theme())}
  var screen by rememberSaveable{mutableStateOf("map")}
  var searchOpen by rememberSaveable{mutableStateOf(false)}
- var searchInitial by remember{mutableStateOf("")}
- var searchSerial by remember{mutableIntStateOf(0)}
+ var searchInitial by rememberSaveable{mutableStateOf("")}
+ var searchSerial by rememberSaveable{mutableIntStateOf(0)}
  var verifyText by remember{mutableStateOf<String?>(null)}
  var verifyProgress by remember{mutableFloatStateOf(0f)}
  var verifying by remember{mutableStateOf(false)}
@@ -103,7 +125,11 @@ class MainActivity:ComponentActivity(){
  var camera by remember{mutableStateOf<CameraPosition?>(null)}
  val scope=rememberCoroutineScope()
  val context=LocalContext.current
- val voice=rememberOfflineVoice(context)
+ val voice=if(!routeFollowing)rememberOfflineVoice(context)else null
+ var miniEnabled by remember{mutableStateOf(store.miniCockpit())}
+ val pipSupported=remember{context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)}
+ LaunchedEffect(routeFollowing,miniEnabled,pipSupported){configurePip(routeFollowing&&miniEnabled&&pipSupported)}
+ LaunchedEffect(inPip){if(inPip){searchOpen=false;endDialog=false;filterDialog=false;screen="map";overview=false;following=true;recenter++}}
  var voiceEnabled by remember{mutableStateOf(store.voiceEnabled())}
  var voiceVolume by remember{mutableFloatStateOf(store.voiceVolume())}
  var speedWarningEnabled by remember{mutableStateOf(store.speedWarning())}
@@ -139,7 +165,7 @@ class MainActivity:ComponentActivity(){
   gpsPermission=preciseGpsAllowed(context)
   if(!gpsPermission)locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
  }
- fun clearRoute(){if(routeFollowing)JourneyRegistry.stop(context);voice.stop();pendingRoute=false;endDialog=false;overview=false;gestureActive=false;showDrivingControls=false;arrivalNotice=null;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false;routeProgress=null;progressState=ProgressState.WAITING;session.trackedPreview=null}
+ fun clearRoute(){if(routeFollowing)JourneyRegistry.stop(context);voice?.stop();pendingRoute=false;endDialog=false;overview=false;gestureActive=false;showDrivingControls=false;arrivalNotice=null;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false;routeProgress=null;progressState=ProgressState.WAITING;session.trackedPreview=null}
  fun calculateRoute(){
   val destination=target?:return
   val from=gps.fix
@@ -168,7 +194,7 @@ class MainActivity:ComponentActivity(){
   val tree=uri?:return
   val destination=target?:return
   val choice=routes.getOrNull(chosen)?:return
-  voice.stop()
+  voice?.stop()
   if(JourneyRegistry.start(context,JourneyRequest(tree,destination,choice,routePrefs,reminder,voiceEnabled,voiceVolume,speedWarningEnabled))){
    overview=false;showDrivingControls=false;following=true;recenter++;searchOpen=false
    if(reminder)departurePulse++
@@ -232,9 +258,9 @@ class MainActivity:ComponentActivity(){
  BackHandler(searchOpen||screen!="map"||routeFollowing||routeBusy){if(!importing){if(searchOpen){searchOpen=false;searchInitial=""}else if(screen!="map")screen="map" else if(routeFollowing)endDialog=true else minimize()}}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
-  if(incomingShare!=null&&(routeFollowing||importing||(!connected&&!busy)))AlertDialog(onDismissRequest=consumeShare,title={Text("Destinazione ricevuta")},text={Text(if(routeFollowing)"La navigazione attuale resta attiva. Termina il viaggio e condividi di nuovo il luogo." else "Attendi la libreria offline, poi condividi nuovamente il luogo.")},confirmButton={TextButton(onClick=consumeShare){Text("OK")}})
+  if(incomingShare!=null&&(routeFollowing||importing||(!connected&&!busy&&(uri==null||status?.error!=null))))AlertDialog(onDismissRequest=consumeShare,title={Text("Destinazione ricevuta")},text={Text(if(routeFollowing)"La navigazione attuale resta attiva. Termina il viaggio e condividi di nuovo il luogo." else "Attendi la libreria offline, poi condividi nuovamente il luogo.")},confirmButton={TextButton(onClick=consumeShare){Text("OK")}})
   if(filterDialog)AlertDialog(onDismissRequest={filterDialog=false},title={Text("Preferenze itinerario")},text={RoutePreferences(draftPrefs){draftPrefs=it}},confirmButton={Button(onClick={routePrefs=draftPrefs;store.setRoutePrefs(routePrefs);filterDialog=false;clearRoute();calculateRoute()}){Text("Calcola")}},dismissButton={TextButton(onClick={filterDialog=false}){Text("Chiudi")}})
-  if(endDialog)EndRouteDialog(target?.name.orEmpty(),routeProgress,dark,{endDialog=false},{endRoute()})
+  if(endDialog&&!inPip)EndRouteDialog(target?.name.orEmpty(),routeProgress,dark,{endDialog=false},{endRoute()})
   Scaffold(contentWindowInsets=WindowInsets.systemBars.union(WindowInsets.displayCutout)){padding->
    val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
    when(screen){
@@ -299,10 +325,10 @@ class MainActivity:ComponentActivity(){
       Text("Itinerari",style=MaterialTheme.typography.titleLarge)
       RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
       ListItem(headlineContent={Text("Avviso vocale limite velocità")},supportingContent={Text("Solo limiti cartografici non approssimati")},trailingContent={Switch(checked=speedWarningEnabled,onCheckedChange={speedWarningEnabled=it;store.setSpeedWarning(it)})})
-      ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice.ready)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice.stop()})})
+      ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice?.ready==true)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice?.stop()})})
       Text("Volume voce · "+(voiceVolume*100).toInt()+"%")
-      Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice.stop()})
-      OutlinedButton(enabled=voice.ready&&voiceEnabled&&voiceVolume>0f,onClick={voice.speak("Guida vocale DriveNav.",voiceVolume,true)}){Text("Prova voce")}
+      Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice?.stop()})
+      OutlinedButton(enabled=voice?.ready==true&&voiceEnabled&&voiceVolume>0f,onClick={voice?.speak("Guida vocale DriveNav.",voiceVolume,true)}){Text("Prova voce")}
       ListItem(headlineContent={Text("Avviso vocale e icone fari/cintura")},trailingContent={Switch(checked=reminder,onCheckedChange={reminder=it;store.setReminder(it)})})
       HorizontalDivider()
       Text("Posizione e guida",style=MaterialTheme.typography.titleLarge)
@@ -327,7 +353,7 @@ class MainActivity:ComponentActivity(){
      }
     }
     else->Column(if(searchOpen)body.imePadding() else body){
-     if(routeFollowing){
+     if(inPip){MiniDrivingHeader(routeFollowing,progressState,routeBusy,maneuver,dark)}else if(routeFollowing){
       DrivingHeader(progressState,dark,routeBusy,maneuver)
      }else Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).heightIn(min=56.dp).clickable(enabled=connected){searchInitial="";searchSerial++;searchOpen=true}){
@@ -341,20 +367,21 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it;JourneyRegistry.controller?.highwayExit(activePreview,rawManeuver?.hint?.index,it)})
-        if(searchOpen&&!routeFollowing)key(searchSerial){
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it;JourneyRegistry.controller?.highwayExit(activePreview,rawManeuver?.hint?.index,it)},miniMode=inPip)
+        if(searchOpen&&!routeFollowing&&!inPip)key(searchSerial){
          PremiumSearchPanel(store,selected,Modifier.fillMaxSize(),gps.fix?.let{RoutePoint(it.lat,it.lon)},searchInitial,{searchOpen=false;searchInitial=""}){item->
           clearRoute();target=item;following=false;camera=null;searchOpen=false;searchInitial=""
          }
         }
-        arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
-        if(routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))
-        if(showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
+        if(!inPip)arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
+        if(!inPip&&routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))
+        if(!inPip&&showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
         }
        }
       }
-      if(!searchOpen&&routes.isNotEmpty()&&!routeFollowing){
+      if(inPip){MiniRouteFooter(routeProgress.takeIf{progressState==ProgressState.ON_ROUTE&&routeFollowing},dark)}else if(!searchOpen&&routes.isNotEmpty()&&!routeFollowing){
+       routeError?.let{Text(it,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(horizontal=12.dp,vertical=4.dp))}
        RouteChoicePanel(routes,chosen,{chosen=it},{startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,routeBusy,Modifier.fillMaxWidth().weight(if(routes.size>=3)1f else 0.85f))
       }else if(routeFollowing){
        ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,overview,showDrivingControls||overview||!following,{showControls()},{locate()},{showOverview()},{endDialog=true},{reroute()})

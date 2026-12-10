@@ -2,10 +2,8 @@ package com.archimede.drivenav
 
 import android.content.Context
 import android.os.SystemClock
-import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 
 /** Single owner of live tracking, reroute, TTS and arrival, independent of UI. */
 internal class ActiveJourneyController(
@@ -38,7 +36,9 @@ internal class ActiveJourneyController(
    }}finally{reminderPending=false}
   }
   scope.launch{
-   snapshotFlow{monitor.reading.fix}.collectLatest{fix->if(active)process(fix)}
+   monitor.fixes.collectLatest{fix->if(active){
+    try{process(fix)}catch(e:CancellationException){throw e}catch(_:Exception){deviation=DeviationEvidence();arrival=ArrivalEvidence();state.progressState.value=ProgressState.WAITING;state.routeError.value="Verifica posizione non riuscita"}
+   }}
   }
  }
  private fun trackerFor(route:RoutePreview):RouteProgressTracker{
@@ -128,7 +128,7 @@ internal class ActiveJourneyController(
   state.arrivalNotice.value=ArrivalNotice(title,request.target.name,SystemClock.elapsedRealtime()+5000L)
   val spoken=request.voiceEnabled&&voice.speak(text,request.volume,true)
   scope.launch{
-   if(spoken)withTimeoutOrNull(8000){snapshotFlow{voice.busy}.first{!it}}
+   if(spoken)withTimeoutOrNull(8000){while(voice.busy)delay(100)}
    finish()
   }
  }

@@ -35,6 +35,8 @@ internal class LibraryStore(context: Context) {
  fun setVoiceEnabled(value:Boolean){prefs.edit().putBoolean("voiceGuidance",value).apply()}
  fun voiceVolume()=prefs.getFloat("voiceVolume",0.85f).coerceIn(0f,1f)
  fun setVoiceVolume(value:Float){prefs.edit().putFloat("voiceVolume",value.coerceIn(0f,1f)).apply()}
+ fun miniCockpit()=prefs.getBoolean("miniCockpit",true)
+ fun setMiniCockpit(value:Boolean){prefs.edit().putBoolean("miniCockpit",value).apply()}
  fun reminder()=prefs.getBoolean("departureReminder",true)
  fun setReminder(value:Boolean){prefs.edit().putBoolean("departureReminder",value).apply()}
  fun gpsEnabled(default:Boolean)=prefs.getBoolean("gpsEnabled",default)

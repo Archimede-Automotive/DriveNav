@@ -27,6 +27,7 @@ internal object MapsLinkResolver {
     if(location.length>4096)return DestinationInput.Unsupported
     URI(current).resolve(location).toString()
    }finally{connection.disconnect()}
+   if(!next.startsWith("https://",ignoreCase=true))return DestinationInput.Unsupported
    when(val parsed=DestinationParser.parse(next)){
     is DestinationInput.ShortLink->current=parsed.url
     is DestinationInput.Point->return parsed
