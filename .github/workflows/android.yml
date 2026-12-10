@@ -1,10 +1,10 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/offline-privacy-20261210]
+    branches: [main, feature/offline-privacy-20261210, road-feedback-ci-20261210]
     paths: ['app/**','*.gradle.kts','gradle.properties','.github/workflows/android.yml']
   pull_request:
-    branches: [main, 'feature/0.3.13-smart-navigation']
+    branches: [main, 'feature/0.3.13-smart-navigation', 'feature/offline-privacy-20261210']
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 jobs:
   build:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' || (github.event.pull_request.head.ref == 'feature/offline-privacy-20261210' && github.event.pull_request.base.ref == 'feature/0.3.13-smart-navigation')))
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.head.ref == 'road-feedback-ci-20261210' && github.event.pull_request.base.ref == 'feature/offline-privacy-20261210') || github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' || (github.event.pull_request.head.ref == 'feature/offline-privacy-20261210' && github.event.pull_request.base.ref == 'feature/0.3.13-smart-navigation')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
