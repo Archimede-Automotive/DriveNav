@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: ['app/**','*.gradle.kts','gradle.properties','.github/workflows/android.yml']
   pull_request:
-    branches: [main]
+    branches: [main, 'feature/0.3.13-smart-navigation']
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 jobs:
   build:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation')
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' || (github.event.pull_request.head.ref == 'feature/offline-privacy-20261210' && github.event.pull_request.base.ref == 'feature/0.3.13-smart-navigation')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
