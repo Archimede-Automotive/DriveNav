@@ -20,9 +20,10 @@ internal object SearchPolicy{
  fun normalize(q:String)=Normalizer.normalize(q.take(120),Normalizer.Form.NFKD).lowercase(Locale.ROOT).replace(Regex("\\p{M}+"),"").replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
  fun expression(q:String,prefix:Boolean=true)=normalize(q).split(" ").filter{it.isNotBlank()}.take(12).joinToString(" "){if(prefix&&!it.all{c->c.isDigit()})"\"$it*\"" else "\"$it\""}
  fun alternatives(q:String)=when(normalize(q)){
- "benzina","carburante","distributore"->listOf("fuel")
+ "benzina","carburante","distributore","distributori"->listOf("fuel")
  "parcheggi","parcheggio"->listOf("parking")
  "supermercato","supermercati"->listOf("supermarket")
+ "ristorante","ristoranti"->listOf("restaurant")
  "poste","posta","ufficio postale"->listOf("post office")
  else->emptyList()
  }

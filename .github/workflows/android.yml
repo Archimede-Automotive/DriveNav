@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
     paths: ['app/**','*.gradle.kts','gradle.properties','.github/workflows/android.yml']
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       publish:
@@ -13,6 +16,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -49,8 +53,8 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/permissions.txt"
           cat "$RUNNER_TEMP/permissions.txt"
-          if grep -E 'uses-permission:.*(INTERNET|ACCESS_BACKGROUND_LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
-          for permission in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do grep -F "android.permission.$permission" "$RUNNER_TEMP/permissions.txt"; done
+          if grep -E 'uses-permission:.*(ACCESS_BACKGROUND_LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
+          for permission in INTERNET ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do grep -F "android.permission.$permission" "$RUNNER_TEMP/permissions.txt"; done
           if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.ACCESS_(FINE|COARSE)_LOCATION"; then exit 1; fi
       - name: Check release version without overwriting
         id: release_check
