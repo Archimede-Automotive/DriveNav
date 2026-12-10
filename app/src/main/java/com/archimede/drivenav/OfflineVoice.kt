@@ -22,6 +22,7 @@ internal class OfflineVoice(context:Context){
  private var serial=0
  private var active:String?=null
  private var closed=false
+ private var completion:(()->Unit)?=null
  var ready by mutableStateOf(false)
   private set
  var busy by mutableStateOf(false)
@@ -38,26 +39,28 @@ internal class OfflineVoice(context:Context){
   }}
   engine?.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
    override fun onStart(utteranceId:String?){}
-   override fun onDone(utteranceId:String?){handler.post{finish(utteranceId)}}
+   override fun onDone(utteranceId:String?){handler.post{finish(utteranceId,true)}}
+   override fun onStop(utteranceId:String?,interrupted:Boolean){handler.post{finish(utteranceId)}}
    @Deprecated("Android legacy callback") override fun onError(utteranceId:String?){handler.post{finish(utteranceId)}}
    override fun onError(utteranceId:String?,errorCode:Int){handler.post{finish(utteranceId)}}
   })
  }
- fun speak(message:String,volume:Float,interrupt:Boolean=false):Boolean{
+ fun speak(message:String,volume:Float,interrupt:Boolean=false,onCompleted:(()->Unit)?=null):Boolean{
   val t=engine?:return false
   if(!ready||closed||volume<=0f||(!interrupt&&busy))return false
+  if(audio.mode==AudioManager.MODE_IN_CALL||audio.mode==AudioManager.MODE_IN_COMMUNICATION)return false
   if(busy)stop()
   val requestSerial=serial+1
   val request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setOnAudioFocusChangeListener({change->if(change<0&&serial==requestSerial)stop()},handler).build()
-  if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false
+  if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){android.util.Log.d("DriveNavAudio","focus denied");return false}
   focus=request
-  val id="drivenav-"+(++serial);active=id;busy=true
+  val id="drivenav-"+(++serial);active=id;busy=true;completion=onCompleted
   val args=Bundle().apply{putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume.coerceIn(0f,1f))}
   if(t.speak(message,TextToSpeech.QUEUE_FLUSH,args,id)!=TextToSpeech.SUCCESS){finish(id);return false}
   handler.postDelayed(timeout,20000)
   return true
  }
- private fun finish(id:String?){if(id!=null&&active==id){active=null;busy=false;handler.removeCallbacks(timeout);focus?.let{audio.abandonAudioFocusRequest(it)};focus=null}}
+ private fun finish(id:String?,completed:Boolean=false){if(id!=null&&active==id){val done=completion;completion=null;active=null;busy=false;handler.removeCallbacks(timeout);focus?.let{audio.abandonAudioFocusRequest(it)};focus=null;if(completed)done?.invoke() else android.util.Log.d("DriveNavAudio","utterance interrupted")}}
  fun stop(){val id=active;engine?.stop();finish(id)}
  fun close(){closed=true;stop();ready=false;engine?.shutdown();engine=null}
 }

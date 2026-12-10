@@ -17,6 +17,7 @@ internal class RouteState{
  val routeFollowing=mutableStateOf(false)
  val overview=mutableStateOf(false)
  val arrivalNotice=mutableStateOf<ArrivalNotice?>(null)
+ val initialJourneySeconds=mutableIntStateOf(0)
  val routeProgress=mutableStateOf<RouteProgress?>(null)
  val progressState=mutableStateOf(ProgressState.WAITING)
  var trackedPreview:RoutePreview?=null
@@ -25,7 +26,7 @@ internal class RouteState{
   routeGeneration.intValue++;routeJob.value?.cancel();routeJob.value=null
   target.value=null;routes.value=emptyList();chosen.intValue=0;routeBusy.value=false
   routeError.value=null;routePartial.value=false;routeProgress.value=null;progressState.value=ProgressState.WAITING
-  trackedPreview=null;overview.value=false;routeFollowing.value=false
+  initialJourneySeconds.intValue=0;trackedPreview=null;overview.value=false;routeFollowing.value=false
  }
 }
 internal class RouteSession:ViewModel(){

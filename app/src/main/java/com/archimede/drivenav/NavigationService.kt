@@ -26,6 +26,7 @@ internal object JourneyRegistry {
   if(pending!=null||controller!=null||state.routeFollowing.value||!preciseGpsAllowed(context))return false
   state.routeGeneration.intValue++;state.routeJob.value?.cancel();state.routeJob.value=null
   state.routes.value=listOf(request.choice);state.chosen.intValue=0;state.target.value=request.target
+  state.initialJourneySeconds.intValue=request.choice.route.preview.seconds
   state.routeBusy.value=false;state.routeError.value=null;state.routePartial.value=false
   state.routeProgress.value=null;state.progressState.value=ProgressState.WAITING;state.trackedPreview=null
   state.overview.value=false;state.arrivalNotice.value=null

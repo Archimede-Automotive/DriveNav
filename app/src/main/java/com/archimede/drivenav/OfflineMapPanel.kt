@@ -368,9 +368,9 @@ import kotlinx.coroutines.launch
     if(gps.status!="GPS attivo" && gps.status!="GPS disattivato")Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface){Text(gps.status,modifier=Modifier.padding(6.dp),style=MaterialTheme.typography.labelMedium)}
     if(speedAdvisory==SpeedAdvisory.INDICATIVE)Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface){Text("Limite indicativo",modifier=Modifier.padding(6.dp),color=Color(0xFFB97710),style=MaterialTheme.typography.labelMedium)}
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
-     Surface(shape=CircleShape,color=MaterialTheme.colorScheme.surface,tonalElevation=4.dp,modifier=Modifier.size(84.dp)){
+     Surface(shape=CircleShape,color=when(speedAdvisory){SpeedAdvisory.MAP_LIMIT->Color(0xFF761B27);SpeedAdvisory.INDICATIVE->Color(0xFF63420D);else->MaterialTheme.colorScheme.surface},border=when(speedAdvisory){SpeedAdvisory.MAP_LIMIT->BorderStroke(2.dp,Color(0xFFFF4959));SpeedAdvisory.INDICATIVE->BorderStroke(2.dp,Color(0xFFFFBD55));else->null},contentColor=if(speedAdvisory==SpeedAdvisory.NONE)MaterialTheme.colorScheme.onSurface else Color.White,tonalElevation=4.dp,modifier=Modifier.size(84.dp)){
       Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-       Text(gps.kmh?.toString()?:"—",style=MaterialTheme.typography.headlineMedium,color=when(speedAdvisory){SpeedAdvisory.MAP_LIMIT->MaterialTheme.colorScheme.error;SpeedAdvisory.INDICATIVE->Color(0xFFB97710);SpeedAdvisory.NONE->MaterialTheme.colorScheme.onSurface})
+       Text(gps.kmh?.toString()?:"—",style=MaterialTheme.typography.headlineMedium,color=if(speedAdvisory==SpeedAdvisory.NONE)MaterialTheme.colorScheme.onSurface else Color.White)
        Text("km/h",style=MaterialTheme.typography.labelMedium)
       }
      }

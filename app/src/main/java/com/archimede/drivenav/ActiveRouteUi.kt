@@ -81,7 +81,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  }
 }
 
-@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,overview:Boolean,controls:Boolean,onControls:()->Unit,onRecenter:()->Unit,onOverview:()->Unit,onEnd:()->Unit,onRecalculate:()->Unit){
+@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,overview:Boolean,controls:Boolean,onControls:()->Unit,onRecenter:()->Unit,onOverview:()->Unit,onEnd:()->Unit,onRecalculate:()->Unit,initialSeconds:Int=0){
  val c=cockpit(dark)
  val valid=state==ProgressState.ON_ROUTE&&progress!=null
  // Even with a stationary fix, the wall clock advances. Never subtract elapsed wall time
@@ -96,7 +96,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
 
  Surface(color=c.panel,contentColor=c.text,shape=RoundedCornerShape(topStart=22.dp,topEnd=22.dp),shadowElevation=8.dp,modifier=Modifier.fillMaxWidth()){
   Column{
-   Box(Modifier.fillMaxWidth().height(3.dp).background(c.accent))
+   JourneyTimeBar(progress,initialSeconds,c)
    Column(Modifier.fillMaxWidth().clickable(onClickLabel="Mostra comandi navigazione",onClick=onControls).padding(horizontal=14.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     Row(verticalAlignment=Alignment.CenterVertically){Text(destination,modifier=Modifier.weight(1f),color=c.secondary,style=MaterialTheme.typography.titleSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
      if(!controls)Text("⌃",color=c.secondary,fontSize=20.sp)
@@ -210,15 +210,23 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
  }
 }
 
+@Composable private fun JourneyTimeBar(progress:RouteProgress?,initialSeconds:Int,c:CockpitColors){
+ val target=JourneyFeedbackPolicy.remainingFraction(progress?.seconds,initialSeconds)
+ val animated by androidx.compose.animation.core.animateFloatAsState(targetValue=target,animationSpec=tween(450),label="remainingTime")
+ Box(Modifier.fillMaxWidth().height(3.dp).background(c.line)){
+  Box(Modifier.fillMaxWidth(animated).fillMaxHeight().background(c.accent))
+ }
+}
+
 @Composable internal fun MiniDrivingHeader(active:Boolean,state:ProgressState,rerouting:Boolean,maneuver:ManeuverAhead?,dark:Boolean){
  val c=cockpit(dark)
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth()){
   Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
    if(active&&state==ProgressState.ON_ROUTE&&!rerouting&&maneuver!=null){
-    ManeuverGlyph(maneuver.hint,c.accent,Modifier.size(36.dp),15)
+    ManeuverGlyph(maneuver.hint,c.accent,Modifier.size(44.dp),18)
     Column(Modifier.weight(1f)){
-     Text(if(maneuver.inside&&maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else if(maneuver.metres<1000)"${maneuver.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",maneuver.metres/1000.0),fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1)
-     Text(maneuver.instruction,fontSize=12.sp,color=c.accent,maxLines=2,overflow=TextOverflow.Ellipsis)
+     Text(if(maneuver.inside&&maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else if(maneuver.metres<1000)"${maneuver.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",maneuver.metres/1000.0),fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1)
+     Text(maneuver.instruction,fontSize=13.sp,lineHeight=14.sp,color=c.accent,maxLines=2,overflow=TextOverflow.Ellipsis)
     }
    }else{
     Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=c.accent,modifier=Modifier.size(24.dp))
@@ -227,12 +235,15 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
   }
  }
 }
-@Composable internal fun MiniRouteFooter(progress:RouteProgress?,dark:Boolean){
+@Composable internal fun MiniRouteFooter(progress:RouteProgress?,dark:Boolean,initialSeconds:Int=0){
  val c=cockpit(dark)
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth()){
-  Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){
-   Text(progress?.let{"${(it.seconds+59)/60} min"}?:"— min",fontSize=13.sp,fontWeight=FontWeight.Bold)
-   Text(progress?.let{if(it.metres<1000)"${it.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",it.metres/1000.0)}?:"— km",fontSize=13.sp)
+  Column{
+   JourneyTimeBar(progress,initialSeconds,c)
+   Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){
+   Text(progress?.let{"${(it.seconds+59)/60} min"}?:"— min",fontSize=15.sp,fontWeight=FontWeight.Bold)
+   Text(progress?.let{if(it.metres<1000)"${it.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",it.metres/1000.0)}?:"— km",fontSize=15.sp)
+   }
   }
  }
 }

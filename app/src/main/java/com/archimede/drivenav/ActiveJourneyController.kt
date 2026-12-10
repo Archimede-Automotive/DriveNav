@@ -23,6 +23,8 @@ internal class ActiveJourneyController(
  private var guidance=VoiceGuidance()
  private var warning=SpeedWarning()
  private var lastReroute=-60_000L
+ private var rerouteFailures=0
+ private var retryDelay=5_000L
  private var exitIndex:Int?=null
  private var exit:HighwayExit?=null
  private var reminderPending=request.reminder
@@ -73,13 +75,13 @@ internal class ActiveJourneyController(
    deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
    state.progressState.value=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
    arrival=ArrivalEvidence();warning=SpeedWarning()
-   if(state.progressState.value==ProgressState.OFF_ROUTE&&!state.routeBusy.value&&SystemClock.elapsedRealtime()-lastReroute>=10000L)reroute()
+   if(state.progressState.value==ProgressState.OFF_ROUTE&&!state.routeBusy.value&&SystemClock.elapsedRealtime()-lastReroute>=retryDelay)reroute()
    return
   }
   if(state.routeBusy.value&&state.progressState.value in setOf(ProgressState.OFF_ROUTE,ProgressState.VERIFYING)){
    state.routeGeneration.intValue++;state.routeJob.value?.cancel();state.routeBusy.value=false;state.routeError.value=null
   }
-  deviation=DeviationEvidence();state.routeProgress.value=matched;state.progressState.value=ProgressState.ON_ROUTE
+  deviation=DeviationEvidence();rerouteFailures=0;retryDelay=5_000L;state.routeProgress.value=matched;state.progressState.value=ProgressState.ON_ROUTE
   if(state.routeError.value=="Verifica posizione non riuscita")state.routeError.value=null
   if(matched.elapsedNanos!=fix.elapsedNanos||state.routeBusy.value)return
   val endpoint=route.points.lastOrNull()?:return
@@ -91,7 +93,8 @@ internal class ActiveJourneyController(
   val raw=t.maneuver(matched)
   val maneuver=raw?.let{it.copy(hint=it.hint.copy(highway=if(exitIndex==it.hint.index)exit else null))}
   if(request.voiceEnabled&&!reminderPending&&!voice.busy){
-   guidance.candidate(maneuver,fix.speed)?.let{if(voice.speak(it.text,request.volume))guidance.mark(it)}
+   val currentGuidance=guidance
+   currentGuidance.candidate(maneuver,fix.speed)?.let{prompt->voice.speak(prompt.text,request.volume,onCompleted={if(guidance===currentGuidance)currentGuidance.mark(prompt)})}
   }
   val limit=t.limit(matched)
   val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
@@ -135,16 +138,22 @@ internal class ActiveJourneyController(
       if(choice!=null&&next!=null&&accepted!=null){
        state.trackedPreview=next;state.routeProgress.value=accepted;state.progressState.value=ProgressState.ON_ROUTE
        state.routes.value=listOf(choice);state.chosen.intValue=0;state.routePartial.value=result.partial;state.routeError.value=null
-      }else if(state.progressState.value!=ProgressState.ON_ROUTE)state.routeError.value=when{
-       next==null->"Nessun nuovo percorso disponibile · riprovo"
-       recent==null&&later==null->"GPS non disponibile · riprovo"
-       validated==null->"Nuovo percorso non agganciato · riprovo"
-       else->"Posizione cambiata durante il ricalcolo · riprovo"
+       rerouteFailures=0;retryDelay=5_000L
+      }else if(state.progressState.value!=ProgressState.ON_ROUTE){
+       rerouteFailures=(rerouteFailures+1).coerceAtMost(10)
+       retryDelay=JourneyFeedbackPolicy.retryDelay(next!=null,rerouteFailures)
+       state.routeError.value=when{
+        next==null->"Nessun nuovo percorso disponibile · riprovo"
+        recent==null&&later==null->"GPS non disponibile · riprovo"
+        validated==null->"Nuovo percorso non agganciato · riprovo"
+        else->"Posizione cambiata durante il ricalcolo · riprovo"
+       }
+       android.util.Log.d("DriveNavReroute","candidate="+(next!=null)+" matched="+(validated!=null)+" retryMs="+retryDelay)
       }
      }
     }
    }catch(e:CancellationException){throw e}
-   catch(_:Exception){if(active&&generation==state.routeGeneration.intValue)state.routeError.value="Ricalcolo non riuscito · riprovo"}
+   catch(_:Exception){if(active&&generation==state.routeGeneration.intValue){rerouteFailures=(rerouteFailures+1).coerceAtMost(10);retryDelay=JourneyFeedbackPolicy.retryDelay(false,rerouteFailures);state.routeError.value="Ricalcolo non riuscito · riprovo"}}
    finally{if(generation==state.routeGeneration.intValue){state.routeBusy.value=false;lastReroute=SystemClock.elapsedRealtime()}}
   }
  }

@@ -4,9 +4,9 @@ import kotlin.math.*
 
 internal enum class ManeuverKind(val instruction:String){
  STRAIGHT("Prosegui dritto"),LEFT("Svolta a sinistra"),RIGHT("Svolta a destra"),
- SLIGHT_LEFT("Svolta leggermente a sinistra"),SLIGHT_RIGHT("Svolta leggermente a destra"),
- SHARP_LEFT("Svolta stretta a sinistra"),SHARP_RIGHT("Svolta stretta a destra"),
- KEEP_LEFT("Mantieniti a sinistra"),KEEP_RIGHT("Mantieniti a destra"),
+ SLIGHT_LEFT("Svolta a sinistra"),SLIGHT_RIGHT("Svolta a destra"),
+ SHARP_LEFT("Svolta a gomito a sinistra"),SHARP_RIGHT("Svolta a gomito a destra"),
+ KEEP_LEFT("Mantieni la sinistra"),KEEP_RIGHT("Mantieni la destra"),
  EXIT_LEFT("Prendi l'uscita a sinistra"),EXIT_RIGHT("Prendi l'uscita a destra"),
  UTURN("Fai inversione di marcia"),ROUNDABOUT("Rotatoria")
 }

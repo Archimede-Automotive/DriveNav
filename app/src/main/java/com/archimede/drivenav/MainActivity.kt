@@ -51,7 +51,7 @@ class MainActivity:ComponentActivity(){
   pipAllowed=enabled&&supportsPip()
   if(!supportsPip())return
   runCatching{
-   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4))
+   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(4,3))
    if(android.os.Build.VERSION.SDK_INT>=31)builder.setAutoEnterEnabled(pipAllowed)
    setPictureInPictureParams(builder.build())
   }
@@ -59,7 +59,7 @@ class MainActivity:ComponentActivity(){
  override fun onUserLeaveHint(){
   super.onUserLeaveHint()
   if(android.os.Build.VERSION.SDK_INT<31&&pipAllowed&&JourneyRegistry.state.routeFollowing.value&&!isInPictureInPictureMode){
-   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4)).build())}
+   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(4,3)).build())}
   }
  }
  override fun onPictureInPictureModeChanged(isInPictureInPictureMode:Boolean,newConfig:android.content.res.Configuration){
@@ -332,7 +332,7 @@ class MainActivity:ComponentActivity(){
       RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
       ListItem(headlineContent={Text("Avviso visivo limite velocità")},trailingContent={Switch(checked=visualSpeedWarning,onCheckedChange={visualSpeedWarning=it;store.setVisualSpeedWarning(it)})})
       ListItem(headlineContent={Text("Avviso acustico limite velocità")},supportingContent={Text("Indipendente dalla voce delle manovre; usa il volume voce locale.")},trailingContent={Switch(checked=speedWarningEnabled,onCheckedChange={speedWarningEnabled=it;store.setSpeedWarning(it)})})
-      ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Facoltativi, distinti dai limiti cartografici non approssimati. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
+      ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Se disattivato, i limiti ≈ non generano avvisi visivi o vocali. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
       Text("Soglia di notifica: +3 km/h; non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
       OutlinedButton(enabled=!routeFollowing&&!routeBusy,onClick={
        try{
@@ -396,11 +396,11 @@ class MainActivity:ComponentActivity(){
         }
        }
       }
-      if(inPip){MiniRouteFooter(routeProgress.takeIf{progressState==ProgressState.ON_ROUTE&&routeFollowing},dark)}else if(!searchOpen&&routes.isNotEmpty()&&!routeFollowing){
+      if(inPip){MiniRouteFooter(routeProgress.takeIf{progressState==ProgressState.ON_ROUTE&&routeFollowing},dark,session.initialJourneySeconds.intValue)}else if(!searchOpen&&routes.isNotEmpty()&&!routeFollowing){
        routeError?.let{Text(it,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(horizontal=12.dp,vertical=4.dp))}
        RouteChoicePanel(routes,chosen,{chosen=it},{startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,routeBusy,Modifier.fillMaxWidth().weight(if(routes.size>=3)1f else 0.85f))
       }else if(routeFollowing){
-       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,overview,showDrivingControls||overview||!following,{showControls()},{locate()},{showOverview()},{endDialog=true},{reroute()})
+       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,overview,showDrivingControls||overview||!following,{showControls()},{locate()},{showOverview()},{endDialog=true},{reroute()},session.initialJourneySeconds.intValue)
       }else if(!searchOpen)target?.let{item->
        Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
