@@ -60,7 +60,7 @@ jobs:
       - name: Check release version without overwriting
         id: release_check
         if: >-
-          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '3b74965dfcc0164edb7a93ee741ae25d4eb17408' && github.event.head_commit.message == 'release: retry signed DriveNav 0.3.14 navigation test'))
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -75,7 +75,7 @@ jobs:
           fi
       - name: Sign and verify permanent certificate
         if: >-
-          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '3b74965dfcc0164edb7a93ee741ae25d4eb17408' && github.event.head_commit.message == 'release: retry signed DriveNav 0.3.14 navigation test')) && steps.release_check.outputs.exists == 'false'
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test')) && steps.release_check.outputs.exists == 'false'
         env:
           KEYSTORE_B64: ${{ secrets.DRIVENAV_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.DRIVENAV_STORE_PASSWORD }}
@@ -101,12 +101,12 @@ jobs:
       - name: Publish test release
         id: publish_release
         if: >-
-          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '3b74965dfcc0164edb7a93ee741ae25d4eb17408' && github.event.head_commit.message == 'release: retry signed DriveNav 0.3.14 navigation test')) && steps.release_check.outputs.exists == 'false'
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test')) && steps.release_check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 1; fi
           sha=$(git rev-parse HEAD)
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             head_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/feature/0.3.13-smart-navigation" --jq .commit.sha)
@@ -115,7 +115,7 @@ jobs:
             head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)
           fi
           if [[ "$head_sha" != "$sha" ]]; then echo "::error::Target branch advanced; refusing stale release."; exit 1; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$sha" --title "DriveNav $VERSION – Test" --notes "Signed navigation test candidate. GPS validation, route progress and final geometry fixes; revised Italian voice and PiP. Existing maps preserved. Physical testing pending; cross-app road reports not enabled." --prerelease
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$sha" --title "DriveNav $VERSION – Test" --notes "Signed test candidate: copied Italian addresses, explicit indicative street fallback when civic is missing, Google Maps sharing and dynamic installed-version display. Existing maps preserved. Pegognaga audit found street records but no verified civic 12. Physical sharing and search retest pending." --prerelease
       - name: Mirror verified latest APK to private Google Drive
         if: steps.publish_release.outcome == 'success'
         env:
