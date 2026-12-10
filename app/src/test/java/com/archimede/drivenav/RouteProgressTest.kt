@@ -8,5 +8,18 @@ class RouteProgressTest{
  @Test fun offRouteAndPoorAccuracy(){val tracker=RouteProgressTracker(route);assertNull(tracker.match(fix(44.001,11.002),null));assertNull(tracker.match(fix(44.001,accuracy=40f),null))}
  @Test fun doesNotRestoreTravelledLine(){val t=RouteProgressTracker(route);val p=t.match(fix(44.001),null)!!;val q=t.match(fix(44.0009,t=2_000_000_000L),p)!!;assertEquals(p.along,q.along,0.01)}
  @Test fun rejectsOppositeHeading(){assertNull(RouteProgressTracker(route).match(fix(44.001).copy(bearing=180f),null))}
+ @Test fun invalidCoordinatesAndRepeatedFixDoNotProduceMatch(){
+  val tracker=RouteProgressTracker(route)
+  val first=tracker.match(fix(44.001),null)!!
+  assertNull(tracker.match(fix(44.001),first))
+  assertNull(tracker.match(fix(Double.NaN),null))
+  assertNull(tracker.match(fix(44.001,lon=181.0),null))
+ }
+ @Test fun roundedZeroDoesNotEraseLastPart(){
+  val point=RoutePoint(44.001999,11.0)
+  val p=RouteProgress(1,.999,221.9,point,0,0,1L)
+  assertEquals(listOf(point,route.points.last()),route.remainingPoints(p))
+  assertTrue(route.remainingPoints(p.copy(fraction=1.0,point=route.points.last())).isEmpty())
+ }
  @Test fun staleFixNotReused(){val old=fix(44.0);assertFalse(GpsPolicy.accept(null,old,12_000_000_000L));assertFalse(GpsPolicy.accept(old,old,2_000_000_000L));assertTrue(GpsPolicy.accept(null,old,2_000_000_000L))}
 }

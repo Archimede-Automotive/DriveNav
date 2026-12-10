@@ -62,6 +62,11 @@ internal class ActiveJourneyController(
    return
   }
   val before=state.routeProgress.value
+  if(before!=null&&fix.elapsedNanos<=before.elapsedNanos)return
+  if(GpsPolicy.fresh(fix,SystemClock.elapsedRealtimeNanos())==null){
+   deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
+   return
+  }
   val (matched,clear)=withContext(Dispatchers.Default){val m=t.match(fix,before);m to (m==null&&t.clearDeviation(fix,before))}
   if(!active||selected()!==route)return
   if(matched==null){
