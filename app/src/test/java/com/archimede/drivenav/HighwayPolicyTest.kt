@@ -30,6 +30,23 @@ class HighwayPolicyTest{
   assertEquals(HighwayExit("7","Centro"),HighwayExitPolicy.resolve(p,listOf(a,a)))
   assertNull(HighwayExitPolicy.resolve(p,listOf(a,ExitCandidate(RoutePoint(44.00015,11.0),"8",null))))
  }
+ @Test fun approximateWarningRequiresOptInAndDistinguishesLevel(){
+  val l=RoadLimit(50,true)
+  assertEquals(SpeedAdvisory.NONE,SpeedAdvisoryPolicy.classify(l,58,false))
+  assertEquals(SpeedAdvisory.INDICATIVE,SpeedAdvisoryPolicy.classify(l,58,true))
+  assertEquals(SpeedAdvisory.NONE,SpeedAdvisoryPolicy.classify(l,53,true))
+  val w=SpeedWarning()
+  assertFalse(w.observe(l,58,1_000_000_000,true))
+  assertFalse(w.observe(l,58,4_000_000_000,true,false))
+  assertTrue(w.observe(l,58,4_500_000_000,true,true))
+  assertFalse(w.observe(l,58,5_000_000_000,true))
+ }
+ @Test fun staleOrUncertainSpeedNotAdvisory(){
+  val f=GpsFix(44.0,11.0,5f,20f,1f,1_000_000_000)
+  assertEquals(72,SpeedAdvisoryPolicy.freshSpeed(f,2_000_000_000))
+  assertNull(SpeedAdvisoryPolicy.freshSpeed(f,4_000_000_001))
+  assertNull(SpeedAdvisoryPolicy.freshSpeed(f.copy(accuracy=13f),2_000_000_000))
+ }
  @Test fun warningDoesNotRepeatOrUseApproximateLimit(){
   val w=SpeedWarning();val l=RoadLimit(110,false)
   assertFalse(w.observe(l,117,1_000_000_000))
