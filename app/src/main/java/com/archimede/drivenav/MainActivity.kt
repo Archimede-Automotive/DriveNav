@@ -154,7 +154,7 @@ class MainActivity:ComponentActivity(){
  val rawManeuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null&&session.trackedPreview===activePreview)tracker?.maneuver(routeProgress) else null
  var exitInfo by remember(activePreview,rawManeuver?.hint?.index){mutableStateOf<HighwayExit?>(null)}
  val maneuver=rawManeuver?.let{it.copy(hint=it.hint.copy(highway=exitInfo))}
- val roadLimit=if(progressState==ProgressState.ON_ROUTE&&session.trackedPreview===activePreview&&gps.fix!=null)tracker?.limit(routeProgress)else null
+ val roadLimit=if(progressState==ProgressState.ON_ROUTE&&!routeBusy&&session.trackedPreview===activePreview&&SpeedAdvisoryPolicy.currentMatch(gps.fix,routeProgress?.elapsedNanos,android.os.SystemClock.elapsedRealtimeNanos()))tracker?.limit(routeProgress)else null
  LaunchedEffect(routeFollowing,following,overview,gestureTick,gestureActive,screen,endDialog,showDrivingControls){
   if(routeFollowing&&!gestureActive&&screen=="map"&&!endDialog&&(showDrivingControls||!following||overview)){
    delay(10_000L);showDrivingControls=false;overview=false;if(!following&&gpsEnabled){following=true;recenter++}

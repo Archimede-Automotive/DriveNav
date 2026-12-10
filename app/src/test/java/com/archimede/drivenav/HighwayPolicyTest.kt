@@ -41,6 +41,13 @@ class HighwayPolicyTest{
   assertTrue(w.observe(l,58,4_500_000_000,true,true))
   assertFalse(w.observe(l,58,5_000_000_000,true))
  }
+ @Test fun onlyFreshMatchingFixCanShowRoadLimit(){
+  val f=GpsFix(44.0,11.0,5f,20f,1f,1_000_000_000)
+  assertTrue(SpeedAdvisoryPolicy.currentMatch(f,1_000_000_000,2_000_000_000))
+  assertFalse(SpeedAdvisoryPolicy.currentMatch(f,900_000_000,2_000_000_000))
+  assertFalse(SpeedAdvisoryPolicy.currentMatch(f,1_000_000_000,4_000_000_001))
+  assertFalse(SpeedAdvisoryPolicy.currentMatch(f.copy(accuracy=26f),1_000_000_000,2_000_000_000))
+ }
  @Test fun staleOrUncertainSpeedNotAdvisory(){
   val f=GpsFix(44.0,11.0,5f,20f,1f,1_000_000_000)
   assertEquals(72,SpeedAdvisoryPolicy.freshSpeed(f,2_000_000_000))

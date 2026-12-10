@@ -15,6 +15,10 @@ internal object RoadIntelligence{
 }
 internal enum class SpeedAdvisory { NONE, MAP_LIMIT, INDICATIVE }
 internal object SpeedAdvisoryPolicy {
+ fun currentMatch(fix:GpsFix?,matchedNanos:Long?,nowNanos:Long):Boolean {
+  val f=GpsPolicy.fresh(fix,nowNanos)?:return false
+  return matchedNanos==f.elapsedNanos && nowNanos-f.elapsedNanos<=3_000_000_000L && f.accuracy<=25f
+ }
  fun freshSpeed(fix:GpsFix?,nowNanos:Long):Int? {
   val f=GpsPolicy.fresh(fix,nowNanos)?:return null
   if(nowNanos-f.elapsedNanos>3_000_000_000L||f.accuracy>12f)return null
