@@ -36,6 +36,8 @@ internal class SpeedWarning{
  private var since=0L
  private var last=0L
  private var alerted=false
+ /** Synchronous TTS submission failed; retain evidence but allow a later fresh sample to retry. */
+ fun retryUnspoken(){alerted=false}
  fun observe(road:RoadLimit?,speed:Int?,nanos:Long,allowApproximate:Boolean=false,canAlert:Boolean=true):Boolean{
   // Invalid and out-of-order observations cannot accumulate duration or re-arm an alert.
   if(nanos<=0 || nanos<last){since=0;return false}

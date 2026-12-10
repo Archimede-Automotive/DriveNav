@@ -64,6 +64,15 @@ class HighwayPolicyTest{
   assertFalse(w.observe(l,117,6_000_000_000))
   assertFalse(w.observe(l,117,8_000_000_000))
  }
+ @Test fun failedVoiceSubmissionCanRetryOnFreshSample(){
+  val w=SpeedWarning();val l=RoadLimit(110,false)
+  assertFalse(w.observe(l,117,1_000_000_000))
+  assertTrue(w.observe(l,117,4_000_000_000))
+  w.retryUnspoken()
+  assertFalse(w.observe(l,117,4_000_000_000))
+  assertTrue(w.observe(l,117,5_000_000_000))
+  assertFalse(w.observe(l,117,6_000_000_000))
+ }
  @Test fun warningDoesNotRepeatOrUseApproximateLimit(){
   val w=SpeedWarning();val l=RoadLimit(110,false)
   assertFalse(w.observe(l,117,1_000_000_000))
