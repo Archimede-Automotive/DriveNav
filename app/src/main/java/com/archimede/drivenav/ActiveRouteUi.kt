@@ -215,10 +215,10 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth()){
   Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
    if(active&&state==ProgressState.ON_ROUTE&&!rerouting&&maneuver!=null){
-    ManeuverGlyph(maneuver.hint,c.accent,Modifier.size(28.dp),12)
+    ManeuverGlyph(maneuver.hint,c.accent,Modifier.size(36.dp),15)
     Column(Modifier.weight(1f)){
-     Text(if(maneuver.inside&&maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else if(maneuver.metres<1000)"${maneuver.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",maneuver.metres/1000.0),fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1)
-     Text(maneuver.instruction,fontSize=10.sp,color=c.accent,maxLines=1,overflow=TextOverflow.Ellipsis)
+     Text(if(maneuver.inside&&maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else if(maneuver.metres<1000)"${maneuver.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",maneuver.metres/1000.0),fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1)
+     Text(maneuver.instruction,fontSize=12.sp,color=c.accent,maxLines=2,overflow=TextOverflow.Ellipsis)
     }
    }else{
     Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=c.accent,modifier=Modifier.size(24.dp))
@@ -231,8 +231,8 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
  val c=cockpit(dark)
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth()){
   Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){
-   Text(progress?.let{"${(it.seconds+59)/60} min"}?:"— min",fontSize=11.sp,fontWeight=FontWeight.Bold)
-   Text(progress?.let{if(it.metres<1000)"${it.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",it.metres/1000.0)}?:"— km",fontSize=11.sp)
+   Text(progress?.let{"${(it.seconds+59)/60} min"}?:"— min",fontSize=13.sp,fontWeight=FontWeight.Bold)
+   Text(progress?.let{if(it.metres<1000)"${it.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",it.metres/1000.0)}?:"— km",fontSize=13.sp)
   }
  }
 }
