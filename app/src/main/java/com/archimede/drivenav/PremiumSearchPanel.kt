@@ -126,13 +126,21 @@ private val categories=listOf(
      val mode=if(category==null)SearchFilter.ALL else SearchFilter.PLACES
      val nearbyOrigin=categoryOrigin
      val found=withContext(Dispatchers.IO){
-      val cities=if(mode==SearchFilter.ALL)CityCatalog(context,store,tree).search(term) else emptyList()
-      val details=if(indexReady)index.search(term,nearbyOrigin?:normalOrigin,mode) else emptyList()
-      val local=nearbyOrigin?.let{center->details.filter{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))<=50_000.0}.sortedBy{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))}}?:details
-      SearchPolicy.merge(cities,local,term)
+      val address=if(mode==SearchFilter.ALL)ItalianAddressQuery.parse(term) else null
+      if(address!=null){
+       val cities=CityCatalog(context,store,tree).search(address.locality)
+       val anchors=cities.filter{SearchPolicy.normalize(it.name)==SearchPolicy.normalize(address.locality)}.distinctBy{it.lat to it.lon}
+       val anchor=anchors.singleOrNull()?.let{RoutePoint(it.lat,it.lon)}
+       if(indexReady)index.searchAddress(address,anchor) else emptyList()
+      }else{
+       val cities=if(mode==SearchFilter.ALL)CityCatalog(context,store,tree).search(term) else emptyList()
+       val details=if(indexReady)index.search(term,nearbyOrigin?:normalOrigin,mode) else emptyList()
+       val local=nearbyOrigin?.let{center->details.filter{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))<=50_000.0}.sortedBy{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))}}?:details
+       SearchPolicy.merge(cities,local,term)
+      }
      }
      results=found
-     if(found.isEmpty())error=if(category!=null)"Nessun risultato disponibile entro 50 km nei dati offline." else if(indexReady)"Nessun risultato trovato" else "Nessuna località trovata. Attiva la ricerca avanzata per vie e attività."
+     if(found.isEmpty())error=if(category!=null)"Nessun risultato disponibile entro 50 km nei dati offline." else if(indexReady&&ItalianAddressQuery.parse(term)!=null)"Civico o via non trovati nei dati offline. Prova il nome della via e la località, oppure incolla le coordinate." else if(indexReady)"Nessun risultato trovato" else "Nessuna località trovata. Attiva la ricerca avanzata per vie e attività."
     }catch(e:CancellationException){throw e}
      catch(_:Exception){error="Catalogo non disponibile. Controlla la libreria nelle impostazioni."}
     finally{busy=false}
@@ -207,7 +215,7 @@ private val categories=listOf(
       if(query.isNotBlank())IconButton(onClick={updateQuery("");requester.requestFocus()}){Icon(painterResource(R.drawable.ic_nav_close),contentDescription="Cancella testo")}
       else IconButton(onClick={voiceConsent=true}){Icon(painterResource(R.drawable.ic_find_mic),contentDescription="Ricerca vocale",tint=MaterialTheme.colorScheme.primary)}
      },
-     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={clearFocus();submitted++}))
+     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={clearFocus();if(parsed is DestinationInput.ShortLink)consent=true else submitted++}))
     if(!compact){
      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
       TextButton(onClick={paste()},modifier=Modifier.heightIn(min=48.dp)){
@@ -215,12 +223,21 @@ private val categories=listOf(
        Spacer(Modifier.width(6.dp));Text("Incolla link / coordinate",maxLines=1,overflow=TextOverflow.Ellipsis)
       }
       Spacer(Modifier.weight(1f))
-      Text("OFFLINE",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
+      Text(if(parsed is DestinationInput.ShortLink)"LINK · INTERNET" else "OFFLINE",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
      }
     }
     if(busy||resolving)LinearProgressIndicator(Modifier.fillMaxWidth())
     LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(top=4.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
      notice?.let{item{Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)}}
+     if(parsed is DestinationInput.ShortLink&&q.isNotBlank()){
+      item{
+       Text("Link Google Maps ricevuto",fontWeight=FontWeight.SemiBold)
+       Text("Per identificare il luogo serve una breve connessione. L'itinerario rimane offline.",style=MaterialTheme.typography.bodySmall)
+       Button(onClick={consent=true},enabled=!resolving,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text(if(resolving)"Risoluzione in corso…" else "Identifica destinazione")}
+       linkError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
+      }
+     }
+
      if(q.isBlank()&&editingSlot==null){
       item{
        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -284,14 +301,6 @@ private val categories=listOf(
        }
       }
      }else if(q.isNotBlank())item{Text(if(category!=null)"Luoghi nei dati offline · entro 50 km" else "Città Italia · indirizzi e attività Nord Italia",style=MaterialTheme.typography.labelSmall)}
-     if(parsed is DestinationInput.ShortLink&&q.isNotBlank()){
-      item{
-       Text("Link Google Maps ricevuto",fontWeight=FontWeight.SemiBold)
-       Text("Per identificare il luogo serve una breve connessione. L'itinerario rimane offline.",style=MaterialTheme.typography.bodySmall)
-       Button(onClick={consent=true},enabled=!resolving,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text(if(resolving)"Risoluzione in corso…" else "Identifica destinazione")}
-       linkError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
-      }
-     }
      if(parsed is DestinationInput.Name&&q.contains("https://",ignoreCase=true)&&results.isNotEmpty())item{Text("Verifica il luogo tra i risultati offline: il link non contiene coordinate certe.",style=MaterialTheme.typography.bodySmall)}
      if(!busy&&!preparing&&error!=null)item{Text(error.orEmpty(),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
      items(results){item->

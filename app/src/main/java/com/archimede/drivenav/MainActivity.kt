@@ -67,7 +67,11 @@ class MainActivity:ComponentActivity(){
  }
  private fun receiveShare(source:android.content.Intent){
   if(source.action==android.content.Intent.ACTION_SEND && source.type=="text/plain"){
-   incomingShare=runCatching{source.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()?.takeIf{it.length in 1..4096}}.getOrNull()
+   incomingShare=runCatching{
+     val extra=source.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()?.takeIf{it.isNotBlank()}
+     val clip=source.clipData?.takeIf{it.itemCount==1}?.getItemAt(0)?.text?.toString()?.takeIf{it.isNotBlank()}
+     (extra?:clip)?.takeIf{it.length in 1..4096}
+    }.getOrNull()
    setIntent(android.content.Intent(this,MainActivity::class.java))
   }
  }
@@ -359,7 +363,7 @@ class MainActivity:ComponentActivity(){
       HorizontalDivider()
       Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
-      Text("DriveNav · Fiesta Night 0.3.13",style=MaterialTheme.typography.titleMedium)
+      Text("DriveNav · Fiesta Night "+remember(context){runCatching{context.packageManager.getPackageInfo(context.packageName,0).versionName}.getOrNull().orEmpty()},style=MaterialTheme.typography.titleMedium)
       Text("Navigazione offline con ricerca universale, guida vocale locale e ricalcolo. Link Google Maps abbreviati: rete solo su conferma. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
      }
     }
