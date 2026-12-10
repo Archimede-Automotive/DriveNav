@@ -330,6 +330,12 @@ class MainActivity:ComponentActivity(){
       ListItem(headlineContent={Text("Avviso acustico limite velocità")},supportingContent={Text("Indipendente dalla voce delle manovre; usa il volume voce locale.")},trailingContent={Switch(checked=speedWarningEnabled,onCheckedChange={speedWarningEnabled=it;store.setSpeedWarning(it)})})
       ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Facoltativi, distinti dai limiti cartografici non approssimati. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
       Text("Soglia di notifica: +3 km/h; non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
+      OutlinedButton(enabled=!routeFollowing&&!routeBusy,onClick={
+       try{
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).setClassName("com.archimede.driveroad","com.archimede.driveroad.manager.ManagerActivity").addCategory(android.content.Intent.CATEGORY_LAUNCHER))
+       }catch(_:Exception){android.widget.Toast.makeText(context,"DriveRoad non disponibile",android.widget.Toast.LENGTH_SHORT).show()}
+      }){Text("Apri DriveRoad")}
+      Text("Segnalazioni personali da fermo. Nessun dato del percorso inviato; disponibile fuori dalla navigazione attiva.",style=MaterialTheme.typography.bodySmall)
       ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice?.ready==true)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice?.stop()})})
       Text("Volume voce · "+(voiceVolume*100).toInt()+"%")
       Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice?.stop()})
