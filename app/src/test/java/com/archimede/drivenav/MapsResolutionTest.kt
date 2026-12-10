@@ -25,9 +25,22 @@ class MapsResolutionTest {
   assertTrue(r is MapsResolution.Failure);assertEquals(1,calls)
  }
  @Test fun rejectViewportAndOpaqueId()=runBlocking {
-  listOf("https://www.google.com/maps/@44,10,15z","https://www.google.com/maps?cid=123").forEach{url->
-   assertTrue(MapsLinkResolver.resolve(sample){MapsHttpReply(302,url)} is MapsResolution.Failure)
-  }
+  assertTrue(MapsLinkResolver.resolve(sample){MapsHttpReply(302,"https://www.google.com/maps/@44,10,15z")} is MapsResolution.Failure)
+  val opaque=MapsLinkResolver.resolve(sample){MapsHttpReply(302,"https://www.google.com/maps?cid=123")} as MapsResolution.NeedsPlacePage
+  assertEquals("cid:123",opaque.reference.identity)
+ }
+ @Test fun poiIdRequiresMatchingPin()=runBlocking {
+  val partial="https://www.google.com/maps/place//data=!4m2!3m1!1s0x123:0x7b"
+  val r=MapsLinkResolver.resolve(sample){MapsHttpReply(302,partial)} as MapsResolution.NeedsPlacePage
+  assertEquals("cid:123",r.reference.identity)
+  val expanded="https://www.google.com/maps/place/Test/@44.1,10.1,15z/data=!1s0x123:0x7b!8m2!3d44.5!4d10.5"
+  assertEquals(44.5,DestinationParser.resolvedPlacePin(expanded,r.reference)!!.lat,0.0)
+  assertNull(DestinationParser.resolvedPlacePin(expanded.replace("0x7b","0x7c"),r.reference))
+  assertNull(DestinationParser.resolvedPlacePin(partial,r.reference))
+ }
+ @Test fun explicitPinInQueryData(){
+  val p=DestinationParser.parse("https://www.google.com/maps/place/Test?data=!1s0x123:0x7b!3d44.5!4d10.5") as DestinationInput.Point
+  assertEquals(44.5,p.lat,0.0)
  }
  @Test fun diagnoseHttpStatusAndNoRedirect()=runBlocking {
   val r=MapsLinkResolver.resolve(sample){MapsHttpReply(404,null)} as MapsResolution.Failure

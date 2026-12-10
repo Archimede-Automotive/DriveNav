@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 internal sealed class MapsResolution {
  data class Found(val destination:DestinationInput):MapsResolution()
  data class Failure(val reason:String):MapsResolution()
+ data class NeedsPlacePage(val reference:GooglePlaceReference):MapsResolution()
 }
 internal data class MapsHttpReply(val status:Int,val location:String?)
 
@@ -43,11 +44,13 @@ internal object MapsLinkResolver {
     ?:return MapsResolution.Failure("Reindirizzamento di Google incompleto.")
    val next=runCatching{URI(current).resolve(location).toString()}.getOrNull()
     ?:return MapsResolution.Failure("Reindirizzamento non valido.")
-   when(val parsed=DestinationParser.parseRedirect(next)){
+   val parsed=DestinationParser.parseRedirect(next)
+   if(parsed is DestinationInput.Point)return MapsResolution.Found(parsed)
+   DestinationParser.placeReference(next)?.let{return MapsResolution.NeedsPlacePage(it)}
+   when(parsed){
     is DestinationInput.ShortLink->current=parsed.url
-    is DestinationInput.Point->return MapsResolution.Found(parsed)
     is DestinationInput.Name->return MapsResolution.Found(parsed)
-    DestinationInput.Unsupported->return MapsResolution.Failure("Il link non contiene coordinate o un nome utilizzabile. Aprilo nel browser e copia le coordinate del luogo.")
+    else->return MapsResolution.Failure("Il link non contiene coordinate o un nome utilizzabile. Aprilo nel browser e copia le coordinate del luogo.")
    }
   }
   return MapsResolution.Failure("Troppi reindirizzamenti di Google.")

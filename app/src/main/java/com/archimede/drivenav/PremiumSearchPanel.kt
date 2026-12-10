@@ -86,11 +86,13 @@ private val categories=listOf(
  var linkError by remember{mutableStateOf<String?>(null)}
  var consent by remember{mutableStateOf(DestinationParser.parse(initial) is DestinationInput.ShortLink)}
  var voiceConsent by remember{mutableStateOf(false)}
+ var placeReference by remember{mutableStateOf<GooglePlaceReference?>(null)}
+ var showPlacePage by remember{mutableStateOf(false)}
  val q=query.trim()
  val parsed=remember(q,resolved){resolved?:DestinationParser.parse(q)}
  fun clearFocus(){keyboard?.hide();focus.clearFocus()}
  fun updateQuery(value:String){
-  resolveJob?.cancel();resolving=false;resolved=null;linkError=null;notice=null;category=null;categoryOrigin=null
+  resolveJob?.cancel();resolving=false;resolved=null;linkError=null;notice=null;category=null;categoryOrigin=null;placeReference=null;showPlacePage=false
   query=value.take(4096);results=emptyList();error=null;expanded=true
  }
  fun close(){clearFocus();onClose()}
@@ -160,6 +162,7 @@ private val categories=listOf(
       when(result){
        is MapsResolution.Found->{resolved=result.destination;if(result.destination is DestinationInput.Name)notice="Google ha fornito un nome, non coordinate esatte. Verifica il risultato offline prima di partire."}
        is MapsResolution.Failure->linkError=result.reason
+       is MapsResolution.NeedsPlacePage->{placeReference=result.reference;linkError="Google ha fornito un ID del luogo, ma non le coordinate. Completa l'identificazione."}
       }
      }catch(e:CancellationException){throw e}
       catch(_:java.net.UnknownHostException){linkError="Impossibile raggiungere Google. Controlla Internet e riprova."}
@@ -170,6 +173,11 @@ private val categories=listOf(
     }
    }
   }){Text("Risolvi link")}},dismissButton={TextButton(onClick={consent=false}){Text("Annulla")}})
+ if(showPlacePage)placeReference?.let{reference->
+  GooglePlacePageDialog(reference,{point->
+   showPlacePage=false;placeReference=null;linkError=null;resolved=point
+  },{showPlacePage=false})
+ }
  if(voiceConsent)AlertDialog(onDismissRequest={voiceConsent=false},title={Text("Ricerca vocale")},
   text={Text("La ricerca vocale sarà disponibile quando il motore locale sarà verificato. Nessun audio viene inviato a servizi esterni. Puoi digitare o incollare la destinazione.")},
   confirmButton={TextButton(onClick={voiceConsent=false}){Text("OK")}})
@@ -240,6 +248,7 @@ private val categories=listOf(
        Text("Per identificare il luogo serve una breve connessione. L'itinerario rimane offline.",style=MaterialTheme.typography.bodySmall)
        Button(onClick={consent=true},enabled=!resolving,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text(if(resolving)"Risoluzione in corso…" else "Identifica destinazione")}
        linkError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
+       if(placeReference!=null)OutlinedButton(onClick={showPlacePage=true},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("Completa identificazione del luogo")}
       }
      }
 

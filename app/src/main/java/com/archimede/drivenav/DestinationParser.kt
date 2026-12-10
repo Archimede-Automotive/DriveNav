@@ -13,6 +13,7 @@ internal sealed class DestinationInput {
  data class ShortLink(val url:String):DestinationInput()
  data object Unsupported:DestinationInput()
 }
+internal data class GooglePlaceReference(val url:String,val identity:String)
 internal object DestinationParser {
  private val number="[+-]?(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)"
  private val pair=Regex("^\\s*($number)\\s*,\\s*($number)\\s*$")
@@ -53,6 +54,62 @@ internal object DestinationParser {
   val values=keys.flatMap{params(uri)[it].orEmpty()}.filter{it.isNotBlank()}.distinct()
   return values.singleOrNull()?.let{parseRedirect(it,depth+1)}?:DestinationInput.Unsupported
  }
+ /** A Google feature ID may identify a POI without revealing its coordinates. */
+ private fun unwrapGoogle(raw:String,depth:Int=0):URI? {
+  if(depth>2||raw.length>4096)return null
+  val uri=safeUri(raw)?:return null
+  val host=uri.host.lowercase(Locale.ROOT)
+  val path=uri.path.orEmpty()
+  val keys=when{
+   host=="maps.app.goo.gl"&&(path=="/"||path.isEmpty())->listOf("link")
+   host in longHosts&&path=="/url"->listOf("url","q")
+   else->return uri
+  }
+  val values=keys.flatMap{params(uri)[it].orEmpty()}.filter{it.isNotBlank()}.distinct()
+  return values.singleOrNull()?.let{unwrapGoogle(it,depth+1)}
+ }
+ private val featureId=Regex("0x[0-9a-fA-F]{1,16}:0x[0-9a-fA-F]{1,16}")
+ private val decimalId=Regex("[0-9]{1,20}")
+ private val placeId=Regex("[A-Za-z0-9_-]{8,200}")
+ private fun cid(value:String):String?=runCatching{
+  if(featureId.matches(value))java.lang.Long.toUnsignedString(java.lang.Long.parseUnsignedLong(value.substringAfter(":0x"),16))
+  else if(decimalId.matches(value))java.lang.Long.toUnsignedString(java.lang.Long.parseUnsignedLong(value))
+  else null
+ }.getOrNull()
+ fun placeReference(raw:String):GooglePlaceReference?{
+  val uri=unwrapGoogle(raw)?:return null
+  val host=uri.host.lowercase(Locale.ROOT);val path=uri.path.orEmpty()
+  if(host !in longHosts||!(path=="/maps"||path.startsWith("/maps/place")||path.startsWith("/maps/search")||(host.startsWith("maps.google.")&&path=="/")))return null
+  val q=params(uri)
+  val payloads=listOf(path)+q["data"].orEmpty()
+  val ids=mutableListOf<String>()
+  val googleIds=mutableListOf<String>()
+  for(value in q["cid"].orEmpty()+q["ftid"].orEmpty()+q["ludocid"].orEmpty()){
+   val id=cid(value)?:return null
+   ids.add(id)
+  }
+  for(payload in payloads)for(match in Regex("!1s(0x[0-9a-fA-F]{1,16}:0x[0-9a-fA-F]{1,16})(?=!|/|$)").findAll(payload)){
+   ids.add(cid(match.groupValues[1])?:return null)
+  }
+  for(value in q["query_place_id"].orEmpty()+q["place_id"].orEmpty()){
+   if(!placeId.matches(value))return null
+   googleIds.add(value)
+  }
+  if(ids.distinct().size>1||googleIds.distinct().size>1)return null
+  // Prefer one CID; do not infer equivalence of different Google identifier families.
+  if(ids.isNotEmpty()){
+   val id=ids.first()
+   return GooglePlaceReference("https://www.google.com/maps?cid="+id,"cid:"+id)
+  }
+  val id=googleIds.firstOrNull()?:return null
+  val name=(q["query"].orEmpty()+q["q"].orEmpty()).distinct().singleOrNull()?.takeIf{it.length in 2..120}?:return null
+  val encoded=java.net.URLEncoder.encode(name,"UTF-8")
+  return GooglePlaceReference("https://www.google.com/maps/search/?api=1&query="+encoded+"&query_place_id="+id,"place:"+id)
+ }
+ fun resolvedPlacePin(raw:String,expected:GooglePlaceReference):DestinationInput.Point?{
+  if(placeReference(raw)?.identity!=expected.identity)return null
+  return parseRedirect(raw) as? DestinationInput.Point
+ }
  private fun fromUrl(raw:String):DestinationInput {
   shortUrl(raw)?.let{return DestinationInput.ShortLink(it)}
   val uri=safeUri(raw)?:return DestinationInput.Unsupported
@@ -60,6 +117,13 @@ internal object DestinationParser {
   if(host !in longHosts || !(path=="/maps"||path.startsWith("/maps/")||(host.startsWith("maps.google.")&&path=="/")))return DestinationInput.Unsupported
   if(path.startsWith("/maps/dir"))return DestinationInput.Unsupported
   val params=params(uri)
+  // Exact pin tags in a place URL outrank a display name, but never a viewport.
+  if(path.startsWith("/maps/place/")||path.startsWith("/maps/search/")||placeReference(raw)!=null){
+   val label=path.substringAfter("/maps/place/","").substringBefore('/').replace('+',' ').trim().take(120)
+   val pins=(listOf(path)+params["data"].orEmpty()).flatMap{payload->dataPoint.findAll(payload).mapNotNull{point(it.groupValues[1],it.groupValues[2],label.ifBlank{"Luogo condiviso"})}.toList()}.distinctBy{it.lat to it.lon}
+   if(pins.size==1)return pins.single()
+   if(pins.size>1)return DestinationInput.Unsupported
+  }
   val values=(params["query"].orEmpty()+params["q"].orEmpty()).map{it.trim()}.filter{it.isNotBlank()}.distinct()
   if(values.size>1)return DestinationInput.Unsupported
   val value=values.singleOrNull()
