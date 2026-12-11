@@ -35,6 +35,8 @@ internal class LibraryStore(context: Context) {
  fun setCameraMapPoints(value:Boolean){prefs.edit().putBoolean("cameraMapPoints",value).apply()}
  fun freeDriveLimits()=prefs.getBoolean("freeDriveLimits",true)
  fun setFreeDriveLimits(value:Boolean){prefs.edit().putBoolean("freeDriveLimits",value).apply()}
+ fun centralRoadLimits()=prefs.getBoolean("centralRoadLimits",true)
+ fun setCentralRoadLimits(value:Boolean){prefs.edit().putBoolean("centralRoadLimits",value).apply()}
  fun sharedRoadTest()=prefs.getBoolean("sharedRoadTest",false)
  fun setSharedRoadTest(value:Boolean){prefs.edit().putBoolean("sharedRoadTest",value).apply()}
  fun visualSpeedWarning()=prefs.getBoolean("visualSpeedWarning",true)

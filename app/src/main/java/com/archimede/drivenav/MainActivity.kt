@@ -139,6 +139,7 @@ class MainActivity:ComponentActivity(){
  var speedAlertVolume by remember{mutableFloatStateOf(store.speedAlertVolume())}
  var visualSpeedWarning by remember{mutableStateOf(store.visualSpeedWarning())}
  var sharedRoadTest by remember{mutableStateOf(store.sharedRoadTest())}
+  var centralRoadLimits by remember{mutableStateOf(store.centralRoadLimits())}
  var freeDriveLimits by remember{mutableStateOf(store.freeDriveLimits())}
  var cameraMapPoints by remember{mutableStateOf(store.cameraMapPoints())}
  var signalMapPoints by remember{mutableStateOf(store.signalMapPoints())}
@@ -166,7 +167,7 @@ class MainActivity:ComponentActivity(){
  var exitInfo by remember(activePreview,rawManeuver?.hint?.index){mutableStateOf<HighwayExit?>(null)}
  val maneuver=rawManeuver?.let{it.copy(hint=it.hint.copy(highway=exitInfo))}
  val freeLimit=rememberFreeDriveLimit(gps,freeDriveLimits&&gpsEnabled&&gpsPermission&&!routeFollowing&&screen=="map"&&!searchOpen&&!inPip,voice,speedAlertMode,speedAlertVolume,approximateSpeedWarning)
- val roadLimit=if(!routeFollowing)freeLimit else if(progressState==ProgressState.ON_ROUTE&&!routeBusy&&session.trackedPreview===activePreview&&SpeedAdvisoryPolicy.currentMatch(gps.fix,routeProgress?.elapsedNanos,android.os.SystemClock.elapsedRealtimeNanos()))tracker?.limit(routeProgress)else null
+ val roadLimit=if(!routeFollowing)freeLimit else if(centralRoadLimits)session.centralLimit.value else if(progressState==ProgressState.ON_ROUTE&&!routeBusy&&session.trackedPreview===activePreview&&SpeedAdvisoryPolicy.currentMatch(gps.fix,routeProgress?.elapsedNanos,android.os.SystemClock.elapsedRealtimeNanos()))tracker?.limit(routeProgress)else null
  LaunchedEffect(routeFollowing,following,overview,gestureTick,gestureActive,screen,endDialog,showDrivingControls){
   if(routeFollowing&&!gestureActive&&screen=="map"&&!endDialog&&(showDrivingControls||!following||overview)){
    delay(10_000L);showDrivingControls=false;overview=false;if(!following&&gpsEnabled){following=true;recenter++}
@@ -355,7 +356,8 @@ class MainActivity:ComponentActivity(){
        ListItem(headlineContent={Text("Limiti in guida libera (DriveRoad)")},supportingContent={Text("Senza itinerario, con mappa in primo piano e GPS attivo. Richiede un archivio installato e il servizio locale condiviso attivato in DriveRoad da fermo. Nessun limite in caso di dati incerti.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
        ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Richiede archivio autovelox e attivazione in DriveRoad. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
        ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Richiede archivio semafori in DriveRoad; non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
-      ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Solo confronto offline. Attiva il test in DriveRoad e installa un archivio. I limiti visualizzati restano quelli attuali.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
+       ListItem(headlineContent={Text("Limiti centralizzati DriveRoad in navigazione")},supportingContent={Text("Stessa fonte del cruscotto. Richiede servizio limiti e archivio attivo in DriveRoad. Se disattivi l'opzione, usa i limiti RD5. Dati incerti: nessun limite e nessun avviso.")},trailingContent={Switch(centralRoadLimits,{centralRoadLimits=it;store.setCentralRoadLimits(it);session.centralLimit.value=null})})
+       ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Statistiche di confronto con RD5. Non cambia la fonte operativa selezionata.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
       if(sharedRoadTest)Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
       session.rerouteTiming.value?.let{Text("Ultimo ricalcolo · "+it.summary(),style=MaterialTheme.typography.bodySmall)}
       OutlinedButton(enabled=!routeFollowing&&!routeBusy,onClick={

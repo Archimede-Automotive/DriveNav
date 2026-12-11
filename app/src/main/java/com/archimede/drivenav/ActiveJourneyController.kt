@@ -15,6 +15,11 @@ internal class ActiveJourneyController(
  private val monitor=NavigationGps.monitor(app)
  private val voice=OfflineVoice(app)
  private var sharedRoad:com.archimede.roadshared.SharedRoadProbe?=null
+ private val sharedFixes=linkedMapOf<Long,GpsFix>()
+ private var centralSample:FreeDriveLimitSample?=null
+ private var centralWarning=SpeedWarning()
+ private var lastCentralWarningFix=0L
+ private fun clearCentral(){centralSample=null;state.centralLimit.value=null;centralWarning=SpeedWarning();lastCentralWarningFix=0L}
  private val roadFixes=RoadFixWindow()
  private var closed=false
  private var active=true
@@ -33,7 +38,30 @@ internal class ActiveJourneyController(
  private fun selected()=state.routes.value.getOrNull(state.chosen.intValue)?.route?.preview
  fun start(){
   state.sharedRoadStats.value=com.archimede.roadshared.SharedRoadStats()
+  clearCentral()
   monitor.claim(this,true)
+  scope.launch{
+   while(active){
+    if(store.centralRoadLimits()){
+     val now=SystemClock.elapsedRealtimeNanos()
+     val latest=FreeDriveLimitPolicy.eligible(monitor.reading.fix,now)
+     val accepted=FreeDriveLimitPolicy.current(centralSample,latest,now)
+     state.centralLimit.value=accepted?.limit
+     if(accepted==null){centralWarning=SpeedWarning();lastCentralWarningFix=0L}
+     else if(accepted.fix.elapsedNanos>lastCentralWarningFix){
+      lastCentralWarningFix=accepted.fix.elapsedNanos
+      val a=SpeedAdvisoryPolicy.freshSpeed(accepted.fix,now)
+      val b=SpeedAdvisoryPolicy.freshSpeed(latest,now)
+      val speed=if(a!=null&&b!=null)minOf(a,b)else null
+      val mode=store.speedAlertMode();val volume=store.speedAlertVolume()
+      if(!reminderPending&&centralWarning.observe(accepted.limit,speed,lastCentralWarningFix,store.approximateSpeedWarning(),voice.canWarn(mode,volume))){
+       if(!voice.warn(mode,accepted.limit.approximate,volume))centralWarning.retryUnspoken()
+      }
+     }
+    }else clearCentral()
+    delay(150)
+   }
+  }
   state.rerouteTiming.value=null
   state.routes.value.getOrNull(state.chosen.intValue)?.route?.let{choice->DriveRouter(app,store).warm(choice.reference?.prefs?:request.prefs,choice.origin=="distance")}
   if(reminderPending)scope.launch{
@@ -62,9 +90,22 @@ internal class ActiveJourneyController(
   }
  }
  private fun sharedSample(fix:GpsFix?,legacy:Int?){
-  if(!store.sharedRoadTest()){sharedRoad?.close();sharedRoad=null;return}
-  val probe=sharedRoad?:com.archimede.roadshared.SharedRoadProbe(app){a,b,c,d->state.sharedRoadStats.value=state.sharedRoadStats.value.add(a,b,c,d)}.also{sharedRoad=it}
-  probe.offer(fix?.let{com.archimede.roadshared.SharedRoadFix(it.lat,it.lon,it.accuracy.toDouble(),it.elapsedNanos/1000000L,it.bearing?.toDouble()?.takeIf{v->it.bearingAccuracy?.let{a->a in 0f..30f}==true&&v.isFinite()},it.speed?.toDouble()?.takeIf{v->v.isFinite()&&v>=0})},legacy)
+  if(!store.sharedRoadTest()&&!store.centralRoadLimits()){sharedRoad?.close();sharedRoad=null;sharedFixes.clear();clearCentral();return}
+  val probe=sharedRoad?:com.archimede.roadshared.SharedRoadProbe(app){a,b,c,d->state.sharedRoadStats.value=state.sharedRoadStats.value.add(a,b,c,d)}.also{p->
+   sharedRoad=p
+   p.onOwnLimit={kmh,elapsed,origin->
+    val f=elapsed?.let{sharedFixes[it]}
+    val limit=kmh?.let{FreeDriveLimitPolicy.fromOrigin(it,origin)}
+    centralSample=if(f!=null&&limit!=null&&active&&store.centralRoadLimits())FreeDriveLimitSample(f,limit)else null
+    if(centralSample==null)clearCentral()
+   }
+  }
+  val f=FreeDriveLimitPolicy.eligible(fix,SystemClock.elapsedRealtimeNanos())
+  if(f==null){sharedFixes.clear();clearCentral();probe.offer(null,null);return}
+  val elapsed=f.elapsedNanos/1000000L
+  sharedFixes[elapsed]=f
+  while(sharedFixes.size>8)sharedFixes.remove(sharedFixes.keys.first())
+  probe.offer(com.archimede.roadshared.SharedRoadFix(f.lat,f.lon,f.accuracy.toDouble(),elapsed,f.bearing?.toDouble(),f.speed?.toDouble()),legacy)
  }
  private suspend fun process(fix:GpsFix?){
   roadFixes.offer(fix,SystemClock.elapsedRealtimeNanos())
@@ -113,7 +154,7 @@ internal class ActiveJourneyController(
   val limit=t.limit(matched)
   sharedSample(fix,limit?.kmh)
   val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
-  if(store.speedWarning()&&!reminderPending){
+  if(!store.centralRoadLimits()&&store.speedWarning()&&!reminderPending){
    val approximate=store.approximateSpeedWarning()
    val volume=store.speedAlertVolume()
    val mode=store.speedAlertMode()
@@ -190,7 +231,7 @@ internal class ActiveJourneyController(
  }
  private fun arrive(near:Boolean){
   if(!active)return
-  active=false;roadFixes.clear();sharedRoad?.close();sharedRoad=null;monitor.release(this);state.endJourney()
+  active=false;clearCentral();sharedFixes.clear();roadFixes.clear();sharedRoad?.close();sharedRoad=null;monitor.release(this);state.endJourney()
   val title=if(near)"Sei arrivato!" else "Fine del percorso"
   val text=if(near)"Sei arrivato a destinazione." else "Sei arrivato al termine del percorso, vicino alla destinazione."
   state.arrivalNotice.value=ArrivalNotice(title,request.target.name,SystemClock.elapsedRealtime()+5000L)
@@ -200,6 +241,6 @@ internal class ActiveJourneyController(
    finish()
   }
  }
- fun end(){if(closed)return;active=false;state.endJourney();state.arrivalNotice.value=null;finish()}
- fun close(){if(closed)return;closed=true;active=false;roadFixes.clear();scope.cancel();sharedRoad?.close();sharedRoad=null;monitor.release(this);voice.close()}
+ fun end(){if(closed)return;active=false;clearCentral();state.endJourney();state.arrivalNotice.value=null;finish()}
+ fun close(){if(closed)return;closed=true;active=false;clearCentral();sharedFixes.clear();roadFixes.clear();scope.cancel();sharedRoad?.close();sharedRoad=null;monitor.release(this);voice.close()}
 }

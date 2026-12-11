@@ -21,8 +21,8 @@ internal object SharedRoadPolicy {
  fun valid(f:SharedRoadFix,now:Long)=f.lat.isFinite()&&f.lat in -90.0..90.0&&f.lon.isFinite()&&f.lon in -180.0..180.0&&f.accuracy.isFinite()&&f.accuracy>0&&f.accuracy<=25&&f.elapsed>0&&now-f.elapsed in 0L..1500L
 }
 
-/** Shadow only. One in-flight request, signed explicit binding, no location history.
- * Main looper only. Never feeds dashboard or voice warnings.
+/** Signed local provider. One producer, correlated read-only clients, one in-flight request.
+ * Main looper only. Uncorrelated diagnostic snapshots never feed live display.
  */
 internal class SharedRoadProbe(context:Context,private val report:(Int?,Int?,Boolean,Boolean)->Unit):AutoCloseable {
  private val app=context.applicationContext
@@ -94,14 +94,16 @@ internal class SharedRoadProbe(context:Context,private val report:(Int?,Int?,Boo
   val ok=m.data.getBoolean("ok")
   val now=SystemClock.elapsedRealtime()
   when(op){
-   1->{owned=ok;claimedAt=now;nextClaim=now+5000;if(!ok)send(3)}
+   1->{owned=ok;claimedAt=now;nextClaim=now+5000;if(!ok)onOwnLimit?.invoke(null,null,null)}
    2->{if(ok)send(3) else {onOwnLimit?.invoke(null,null,null);owned=false;expectedFix=null;expectedLegacy=null;nextClaim=now+3000;report(null,null,false,true)}}
-   3->{
+   3,5->{
     val readOnly=!owned
     val road=if(ok&&m.data.containsKey("kmh"))SharedRoadPolicy.freshLimit(m.data.getInt("kmh"),m.data.getLong("fixElapsed"),m.data.getLong("issuedElapsed"),m.data.getLong("issuedWall"),m.data.getLong("datasetTimestamp"),now,System.currentTimeMillis(),expectedFix)else null
     report(road,expectedLegacy,readOnly,!ok)
     val origin=m.data.getString("origin")
-    if(owned&&expectedFix!=null&&road!=null&&origin in setOf("EXPLICIT_OSM","ENCODED_IMPLICIT","LEGACY_NUMERIC"))
+    val producerFix=m.data.getLong("producerFixElapsed",-1L)
+    val correlated=op==5&&expectedFix?.let{it>0&&producerFix>0&&kotlin.math.abs(it-producerFix)<=500L&&now-producerFix in 0L..1500L}==true
+    if((owned&&op==3||correlated)&&expectedFix!=null&&road!=null&&origin in setOf("EXPLICIT_OSM","ENCODED_IMPLICIT","LEGACY_NUMERIC"))
      onOwnLimit?.invoke(road,expectedFix,origin)
     else onOwnLimit?.invoke(null,null,null)
     expectedFix=null;expectedLegacy=null
@@ -116,15 +118,17 @@ internal class SharedRoadProbe(context:Context,private val report:(Int?,Int?,Boo
   if(pending!=0||f.elapsed<=lastFix)return
   lastFix=f.elapsed
   if(!owned){
-   if(now>=nextClaim)send(1,wait=30000) else send(3)
-   return
+   if(now>=nextClaim){send(1,wait=30000);return}
+   expectedFix=f.elapsed;expectedLegacy=legacy
+   send(5,fixData(f));return
   }
   if(f.elapsed<claimedAt)return
   expectedFix=f.elapsed;expectedLegacy=legacy
-  send(2,Bundle().apply{
+  send(2,fixData(f))
+ }
+ private fun fixData(f:SharedRoadFix)=Bundle().apply{
    putDouble("lat",f.lat);putDouble("lon",f.lon);putDouble("accuracy",f.accuracy)
    putLong("fixElapsed",f.elapsed);putDouble("bearing",f.bearing?:Double.NaN);putDouble("speed",f.speed?:Double.NaN)
-  })
  }
  fun disconnect(){
   onOwnLimit?.invoke(null,null,null)

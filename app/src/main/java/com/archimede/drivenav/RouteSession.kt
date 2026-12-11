@@ -20,6 +20,7 @@ internal class RouteState{
  val initialJourneySeconds=mutableIntStateOf(0)
  val rerouteTiming=mutableStateOf<RerouteTiming?>(null)
  val sharedRoadStats=mutableStateOf(com.archimede.roadshared.SharedRoadStats())
+ val centralLimit=mutableStateOf<RoadLimit?>(null)
  val routeProgress=mutableStateOf<RouteProgress?>(null)
  val progressState=mutableStateOf(ProgressState.WAITING)
  var trackedPreview:RoutePreview?=null
@@ -28,7 +29,7 @@ internal class RouteState{
   routeGeneration.intValue++;routeJob.value?.cancel();routeJob.value=null
   target.value=null;routes.value=emptyList();chosen.intValue=0;routeBusy.value=false
   routeError.value=null;routePartial.value=false;routeProgress.value=null;progressState.value=ProgressState.WAITING
-  initialJourneySeconds.intValue=0;trackedPreview=null;overview.value=false;routeFollowing.value=false
+  initialJourneySeconds.intValue=0;centralLimit.value=null;trackedPreview=null;overview.value=false;routeFollowing.value=false
  }
 }
 internal class RouteSession:ViewModel(){
