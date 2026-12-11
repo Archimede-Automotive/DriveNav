@@ -28,12 +28,18 @@ import kotlinx.coroutines.delay
   if(!enabled||!foreground)return@LaunchedEffect
   var published: MapViewport?=null
   var receivedAt=0L
-  val client=CameraPointClient(app){fix,points->published=fix;receivedAt=SystemClock.elapsedRealtime();result=if(fix==latest)points else emptyList()}
+  val client=CameraPointClient(app){fix,points->
+   if(fix==null){published=null;receivedAt=0L;result=emptyList()}
+   else if(fix.covers(latest)){
+    published=fix;receivedAt=SystemClock.elapsedRealtime();result=points
+   }
+   // A delayed reply for an old viewport must not erase a still-valid publication.
+  }
   try{
    while(true){
     val area=latest?.takeIf{it.valid()}
-    if(published!=area||SystemClock.elapsedRealtime()-receivedAt>8000L){published=null;result=emptyList()}
-    if(area!=null)client.offer(area)else client.disconnect()
+    if(published?.covers(area)!=true||SystemClock.elapsedRealtime()-receivedAt>8000L){published=null;result=emptyList()}
+    if(area!=null)client.offer(area.expanded())else client.disconnect()
     delay(250)
    }
   }finally{client.close();result=emptyList()}

@@ -7,6 +7,15 @@ internal data class CameraCandidate(val id:Long,val lat:Double,val lon:Double,va
 internal data class MapViewport(val south:Double,val west:Double,val north:Double,val east:Double){
  fun valid()=listOf(south,west,north,east).all{it.isFinite()}&&south in -85.0..85.0&&north in -85.0..85.0&&west in -180.0..180.0&&east in -180.0..180.0&&north>south&&east>west&&north-south<=2.0&&east-west<=2.0
  fun contains(p:CameraCandidate)=p.lat in south..north&&p.lon in west..east
+ /** Keep static points while the moving viewport is still covered by the query. */
+ fun covers(other:MapViewport?)=valid()&&other!=null&&other.valid()&&other.south>=south&&other.north<=north&&other.west>=west&&other.east<=east
+ /** Bounded 25% margin, no crossing the supported latitude/longitude boundaries. */
+ fun expanded():MapViewport{
+  if(!valid())return this
+  val dy=minOf((north-south)*0.25,((1.999-(north-south))/2).coerceAtLeast(0.0))
+  val dx=minOf((east-west)*0.25,((1.999-(east-west))/2).coerceAtLeast(0.0))
+  return MapViewport((south-dy).coerceAtLeast(-85.0),(west-dx).coerceAtLeast(-180.0),(north+dy).coerceAtMost(85.0),(east+dx).coerceAtMost(180.0)).takeIf{it.valid()}?:this
+ }
 }
 internal object CameraCandidatePolicy{
  fun decode(ids:LongArray?,lats:DoubleArray?,lons:DoubleArray?,types:Array<String>?,maxPoints:Int=128):List<CameraCandidate>{
