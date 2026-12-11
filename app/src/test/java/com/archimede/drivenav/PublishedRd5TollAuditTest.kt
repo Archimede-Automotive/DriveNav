@@ -49,8 +49,10 @@ class PublishedRd5TollAuditTest{
   }
   run("Mirandola",44.887,11.066,false,false)
   run("Mirandola",44.887,11.066,true,false)
-  run("Padova",45.407,11.877,false,false)
-  run("Padova",45.407,11.877,true,false)
-  run("Padova",45.407,11.877,false,true)
+  // Public drivable street fixture: Via Chiesanuova (45.4093, 11.8536).
+  // https://www.blia.it/in/104093-58536 ; old center coordinate was a target island.
+  run("Padova",45.4093,11.8536,false,false)
+  run("Padova",45.4093,11.8536,true,false)
+  run("Padova",45.4093,11.8536,false,true)
  }
 }
