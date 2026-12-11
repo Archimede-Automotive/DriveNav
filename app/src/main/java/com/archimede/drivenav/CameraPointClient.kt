@@ -1,0 +1,127 @@
+package com.archimede.drivenav
+
+import android.content.*
+import android.content.pm.PackageManager
+import android.os.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.security.MessageDigest
+import kotlinx.coroutines.delay
+
+/** Only foreground map, read-only points. No warning, no second location listener. */
+@Composable internal fun rememberCameraCandidates(gps:GpsReading,enabled:Boolean):List<CameraCandidate>{
+ val app=LocalContext.current.applicationContext
+ val lifecycle=LocalLifecycleOwner.current.lifecycle
+ var foreground by remember(lifecycle){mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
+ DisposableEffect(lifecycle){
+  val observer=LifecycleEventObserver{_,_->foreground=lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)}
+  lifecycle.addObserver(observer)
+  onDispose{lifecycle.removeObserver(observer)}
+ }
+ val latest by rememberUpdatedState(gps.fix)
+ var result by remember{mutableStateOf<List<CameraCandidate>>(emptyList())}
+ LaunchedEffect(enabled,foreground){
+  result=emptyList()
+  if(!enabled||!foreground)return@LaunchedEffect
+  var published: GpsFix?=null
+  val client=CameraPointClient(app){fix,points->published=fix;result=points}
+  try{
+   while(true){
+    val now=SystemClock.elapsedRealtimeNanos()
+    val fix=CameraCandidatePolicy.freshFix(latest,now)
+    if(!CameraCandidatePolicy.retain(published,fix,now)){published=null;result=emptyList()}
+    if(fix==null)client.disconnect()else client.offer(fix)
+    delay(250)
+   }
+  }finally{client.close();result=emptyList()}
+ }
+ return if(enabled&&foreground)result else emptyList()
+}
+private class CameraPointClient(context:Context,private val report:(GpsFix?,List<CameraCandidate>)->Unit):AutoCloseable{
+ private val app=context.applicationContext
+ private val handler=Handler(Looper.getMainLooper())
+ private val component=ComponentName("com.archimede.driveroad","com.archimede.driveroad.manager.CameraCandidateService")
+ private val pin="0f7daad9a95d79d39996d4b9764f83d43a06aea0ab29066c0314436041ca25b5"
+ private var peer=-1
+ private var conn:ServiceConnection?=null
+ private var remote:Messenger?=null
+ private var back:Messenger?=null
+ private var pending:GpsFix?=null
+ private var serial=0
+ private var nextBind=0L
+ private var nextQuery=0L
+ private var closed=false
+ private val timeout=Runnable{disconnect()}
+ @Suppress("DEPRECATION")
+ private fun verifiedUid():Int?=try{
+  val pm=app.packageManager
+  val p=pm.getPackageInfo(component.packageName,if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
+  val uid=p.applicationInfo?.uid
+  val signatures=if(Build.VERSION.SDK_INT>=28)p.signingInfo?.apkContentsSigners else p.signatures
+  val hashes=signatures?.map{MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString(""){b->"%02x".format(b.toInt() and 255)}}
+  val info=pm.getServiceInfo(component,PackageManager.MATCH_DISABLED_COMPONENTS)
+  uid?.takeIf{p.sharedUserId==null&&pm.getPackagesForUid(uid)?.toSet()==setOf(component.packageName)&&hashes==listOf(pin)&&info.exported&&info.applicationInfo.uid==uid&&pm.getComponentEnabledSetting(component)==PackageManager.COMPONENT_ENABLED_STATE_ENABLED}
+ }catch(_:Exception){null}
+ private fun connect(now:Long){
+  if(closed||conn!=null||now<nextBind)return
+  nextBind=now+10000
+  val uid=verifiedUid()?:return
+  peer=uid
+  val callback=object:ServiceConnection{
+   override fun onServiceConnected(name:ComponentName,binder:IBinder){
+    if(conn!==this||closed)return
+    if(name!=component||verifiedUid()!=uid){disconnect();return}
+    remote=Messenger(binder);handler.removeCallbacks(timeout)
+   }
+   override fun onServiceDisconnected(name:ComponentName){if(conn===this)disconnect()}
+   override fun onBindingDied(name:ComponentName){if(conn===this)disconnect()}
+   override fun onNullBinding(name:ComponentName){if(conn===this)disconnect()}
+  }
+  conn=callback
+  back=Messenger(Handler(Looper.getMainLooper()){m->
+   if(conn===callback&&!closed)receive(m)
+   true
+  })
+  try{
+   if(!app.bindService(Intent().setComponent(component),callback,Context.BIND_AUTO_CREATE)){conn=null;back=null}
+   else handler.postDelayed(timeout,10000)
+  }catch(_:Exception){conn=null;back=null}
+ }
+ private fun receive(m:Message){
+  val fix=pending?:return
+  if(m.sendingUid!=peer||m.what!=100||m.arg1!=1||m.arg2!=serial)return
+  pending=null;handler.removeCallbacks(timeout)
+  val data=m.data
+  val now=SystemClock.elapsedRealtimeNanos()
+  if(!data.getBoolean("ok")||data.getLong("fixElapsed")!=fix.elapsedNanos/1_000_000L||now-fix.elapsedNanos !in 0L..2_500_000_000L){report(null,emptyList());return}
+  val points=CameraCandidatePolicy.decode(data.getLongArray("ids"),data.getDoubleArray("lats"),data.getDoubleArray("lons"),data.getStringArray("types"))
+  report(fix,points)
+ }
+ fun offer(fix:GpsFix){
+  if(closed)return
+  val now=SystemClock.elapsedRealtime()
+  if(remote==null){connect(now);return}
+  if(pending!=null||now<nextQuery)return
+  nextQuery=now+2500L
+  pending=fix
+  try{
+   remote?.send(Message.obtain(null,1,1,++serial).apply{
+    replyTo=back
+    data=Bundle().apply{putDouble("lat",fix.lat);putDouble("lon",fix.lon);putDouble("accuracy",fix.accuracy.toDouble());putLong("fixElapsed",fix.elapsedNanos/1_000_000L)}
+   })
+   handler.postDelayed(timeout,3000)
+  }catch(_:Exception){disconnect()}
+ }
+ fun disconnect(){
+  report(null,emptyList())
+  if(conn==null)return
+  handler.removeCallbacks(timeout)
+  conn?.let{runCatching{app.unbindService(it)}}
+  conn=null;remote=null;back=null;pending=null;peer=-1
+  nextBind=SystemClock.elapsedRealtime()+3000L
+ }
+ override fun close(){closed=true;disconnect()}
+}

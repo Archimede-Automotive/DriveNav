@@ -1,0 +1,25 @@
+package com.archimede.drivenav
+
+internal enum class CameraCandidateKind(val label:String){
+ FIXED("VEL?"),AVERAGE("MEDIA?"),RED_LIGHT("CAM?")
+}
+internal data class CameraCandidate(val id:Long,val lat:Double,val lon:Double,val kind:CameraCandidateKind)
+internal object CameraCandidatePolicy{
+ fun decode(ids:LongArray?,lats:DoubleArray?,lons:DoubleArray?,types:Array<String>?):List<CameraCandidate>{
+  if(ids==null||lats==null||lons==null||types==null||ids.size>64||lats.size!=ids.size||lons.size!=ids.size||types.size!=ids.size||ids.distinct().size!=ids.size)return emptyList()
+  val out=ArrayList<CameraCandidate>()
+  for(i in ids.indices){
+   if(ids[i]<=0||!lats[i].isFinite()||lats[i] !in -85.0..85.0||!lons[i].isFinite()||lons[i] !in -180.0..180.0)return emptyList()
+   val kind=when(types[i]){"fixed"->CameraCandidateKind.FIXED;"average"->CameraCandidateKind.AVERAGE;"red_light"->CameraCandidateKind.RED_LIGHT;else->return emptyList()}
+   out.add(CameraCandidate(ids[i],lats[i],lons[i],kind))
+  }
+  return out
+ }
+ fun freshFix(fix:GpsFix?,now:Long)=GpsPolicy.fresh(fix,now)?.takeIf{it.accuracy<=25f&&now-it.elapsedNanos<=1_500_000_000L}
+ fun retain(query:GpsFix?,latest:GpsFix?,now:Long):Boolean{
+  val q=query?:return false
+  val f=freshFix(latest,now)?:return false
+  return now-q.elapsedNanos in 0L..4_500_000_000L&&f.elapsedNanos>=q.elapsedNanos&&
+   RouteGeometry.distance(RoutePoint(q.lat,q.lon),RoutePoint(f.lat,f.lon))<=200.0
+ }
+}
