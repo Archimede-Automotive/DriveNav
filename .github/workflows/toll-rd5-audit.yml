@@ -1,0 +1,47 @@
+name: Published Italy RD5 toll audit
+on:
+  push:
+    branches: [feature/toll-evidence-20261211]
+    paths: ['app/src/test/java/com/archimede/drivenav/PublishedRd5TollAuditTest.kt','scripts/prepare_toll_audit.py','.github/workflows/toll-rd5-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Fetch immutable published library and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/italy"
+          gh release download data-IT-47306287174 --pattern 'DriveNav-Italia-*.zip' --pattern manifest-library.json --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/italy"
+          (cd "$RUNNER_TEMP/italy"; sha256sum -c SHA256SUMS.txt)
+      - name: Prepare exact engine and representative fixtures
+        run: |
+          bash scripts/prepare_drivenav_brouter.sh
+          python3 scripts/prepare_toll_audit.py "$RUNNER_TEMP/italy" "$RUNNER_TEMP/rd5"
+      - name: Run real map audit
+        run: |
+          export DRIVENAV_AUDIT_RD5="$RUNNER_TEMP/rd5"
+          export DRIVENAV_AUDIT_PROFILES="$RUNNER_TEMP/profiles"
+          gradle :app:testDebugUnitTest --tests '*PublishedRd5TollAuditTest' --no-daemon --stacktrace --info
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: published-rd5-toll-audit
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
