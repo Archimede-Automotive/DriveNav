@@ -1,16 +1,17 @@
 package com.archimede.drivenav
 
 internal enum class CameraCandidateKind(val label:String){
- FIXED("VEL?"),AVERAGE("MEDIA?"),RED_LIGHT("CAM?")
+ FIXED("VEL?"),AVERAGE("MEDIA?"),RED_LIGHT("CAM?"),SIGNAL("SEM")
 }
 internal data class CameraCandidate(val id:Long,val lat:Double,val lon:Double,val kind:CameraCandidateKind)
 internal object CameraCandidatePolicy{
  fun decode(ids:LongArray?,lats:DoubleArray?,lons:DoubleArray?,types:Array<String>?):List<CameraCandidate>{
-  if(ids==null||lats==null||lons==null||types==null||ids.size>64||lats.size!=ids.size||lons.size!=ids.size||types.size!=ids.size||ids.distinct().size!=ids.size)return emptyList()
+  if(ids==null||lats==null||lons==null||types==null||ids.size>128||lats.size!=ids.size||lons.size!=ids.size||types.size!=ids.size||ids.distinct().size!=ids.size)return emptyList()
   val out=ArrayList<CameraCandidate>()
   for(i in ids.indices){
-   if(ids[i]<=0||!lats[i].isFinite()||lats[i] !in -85.0..85.0||!lons[i].isFinite()||lons[i] !in -180.0..180.0)return emptyList()
-   val kind=when(types[i]){"fixed"->CameraCandidateKind.FIXED;"average"->CameraCandidateKind.AVERAGE;"red_light"->CameraCandidateKind.RED_LIGHT;else->return emptyList()}
+   if(ids[i]==0||ids[i]==Long.MIN_VALUE||!lats[i].isFinite()||lats[i] !in -85.0..85.0||!lons[i].isFinite()||lons[i] !in -180.0..180.0)return emptyList()
+   val kind=when(types[i]){"fixed"->CameraCandidateKind.FIXED;"average"->CameraCandidateKind.AVERAGE;"red_light"->CameraCandidateKind.RED_LIGHT;"signal"->CameraCandidateKind.SIGNAL;else->return emptyList()}
+   if((ids[i]<0)!=(kind==CameraCandidateKind.SIGNAL))return emptyList()
    out.add(CameraCandidate(ids[i],lats[i],lons[i],kind))
   }
   return out

@@ -108,7 +108,7 @@ private class CameraPointClient(context:Context,private val report:(GpsFix?,List
   nextQuery=now+2500L
   pending=fix
   try{
-   remote?.send(Message.obtain(null,1,1,++serial).apply{
+   remote?.send(Message.obtain(null,2,1,++serial).apply{
     replyTo=back
     data=Bundle().apply{putDouble("lat",fix.lat);putDouble("lon",fix.lon);putDouble("accuracy",fix.accuracy.toDouble());putLong("fixElapsed",fix.elapsedNanos/1_000_000L)}
    })

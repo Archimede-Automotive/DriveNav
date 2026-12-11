@@ -141,6 +141,7 @@ class MainActivity:ComponentActivity(){
  var sharedRoadTest by remember{mutableStateOf(store.sharedRoadTest())}
  var freeDriveLimits by remember{mutableStateOf(store.freeDriveLimits())}
  var cameraMapPoints by remember{mutableStateOf(store.cameraMapPoints())}
+ var signalMapPoints by remember{mutableStateOf(store.signalMapPoints())}
  var approximateSpeedWarning by remember{mutableStateOf(store.approximateSpeedWarning())}
  var gpsEnabled by rememberSaveable{mutableStateOf(store.gpsEnabled(preciseGpsAllowed(context)))}
  var pendingRoute by remember{mutableStateOf(false)}
@@ -155,7 +156,8 @@ class MainActivity:ComponentActivity(){
   else{gpsEnabled=false;store.setGpsEnabled(false);pendingRoute=false;routeError="Posizione precisa non autorizzata."}
  }
  val gps=rememberGps(gpsEnabled&&!routeFollowing,gpsPermission)
- val cameraPoints=rememberCameraCandidates(gps,cameraMapPoints&&gpsPermission&&(gpsEnabled||routeFollowing)&&screen=="map"&&!searchOpen&&!inPip)
+ val cameraPoints=rememberCameraCandidates(gps,(cameraMapPoints||signalMapPoints)&&gpsPermission&&(gpsEnabled||routeFollowing)&&screen=="map"&&!searchOpen&&!inPip)
+  .filter{if(it.kind==CameraCandidateKind.SIGNAL)signalMapPoints else cameraMapPoints}
  val activePreview=if(routeFollowing)routes.getOrNull(chosen)?.route?.preview else null
  var routeProgress by session.routeProgress
  var progressState by session.progressState
@@ -352,6 +354,7 @@ class MainActivity:ComponentActivity(){
       Text("Soglia di notifica: +3 km/h; non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
        ListItem(headlineContent={Text("Limiti in guida libera (DriveRoad)")},supportingContent={Text("Senza itinerario, con mappa in primo piano e GPS attivo. Richiede un archivio installato e il servizio locale condiviso attivato in DriveRoad da fermo. Nessun limite in caso di dati incerti.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
        ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Richiede archivio autovelox e attivazione in DriveRoad. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
+       ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Richiede archivio semafori in DriveRoad; non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
       ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Solo confronto offline. Attiva il test in DriveRoad e installa un archivio. I limiti visualizzati restano quelli attuali.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
       if(sharedRoadTest)Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
       session.rerouteTiming.value?.let{Text("Ultimo ricalcolo · "+it.summary(),style=MaterialTheme.typography.bodySmall)}

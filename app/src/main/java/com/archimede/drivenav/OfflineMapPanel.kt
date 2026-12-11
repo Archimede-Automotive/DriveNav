@@ -182,6 +182,7 @@ import kotlinx.coroutines.launch
      PropertyFactory.iconAllowOverlap(true),PropertyFactory.iconIgnorePlacement(true),
      PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
      PropertyFactory.iconRotate(Expression.get("bearing"))))
+    s.addImage("drivenav-traffic-signal",trafficSignalBitmap())
     s.addImage("drivenav-destination-pin",destinationBitmap())
     s.addSource(GeoJsonSource("route-destination","{\"type\":\"FeatureCollection\",\"features\":[]}"))
     s.addLayer(SymbolLayer("route-destination-marker","route-destination").withProperties(
@@ -196,7 +197,7 @@ import kotlinx.coroutines.launch
   val features=JSONArray()
   if(!miniMode)cameraPoints.forEach{p->
    features.put(JSONObject().put("type","Feature")
-    .put("properties",JSONObject().put("label",p.kind.label))
+    .put("properties",JSONObject().put("label",p.kind.label).put("signal",p.kind==CameraCandidateKind.SIGNAL))
     .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(p.lon).put(p.lat))))
   }
   style?.getSourceAs<GeoJsonSource>("camera-candidates")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",features).toString())
@@ -390,7 +391,7 @@ import kotlinx.coroutines.launch
     }
    }
    if(!miniMode&&cameraPoints.isNotEmpty())Surface(Modifier.align(Alignment.TopCenter).padding(top=8.dp,start=72.dp,end=72.dp),shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface.copy(alpha=0.92f)){
-    Text("Punti indicativi · © OSM / SpeedCams.world · ODbL",modifier=Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall,maxLines=2)
+    Text("Punti indicativi · © OpenStreetMap / SpeedCams.world · ODbL",modifier=Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall,maxLines=2)
    }
    if(!miniMode&&showZoomButtons)Column(Modifier.align(Alignment.TopEnd).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
     Button(onClick={if(!overview)manualZoom=true;onGesture();onGestureEnd();map?.let{it.animateCamera(CameraUpdateFactory.zoomIn())}},enabled=ready,modifier=Modifier.size(56.dp).semantics{contentDescription="Ingrandisci mappa"},contentPadding=PaddingValues(0.dp)){Text("+",style=MaterialTheme.typography.headlineSmall)}
@@ -405,3 +406,18 @@ import kotlinx.coroutines.launch
 private fun routeLineGeoJson(points:List<RoutePoint>,index:Int):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
  if(points.size>=2)put(JSONObject().put("type","Feature").put("properties",JSONObject().put("routeColor",routeColor(index))).put("geometry",JSONObject().put("type","LineString").put("coordinates",JSONArray().apply{points.forEach{put(JSONArray().put(it.lon).put(it.lat))}})))
 }).toString()
+
+/** Static three-lens icon. Equal illumination does not indicate current signal state. */
+private fun trafficSignalBitmap():android.graphics.Bitmap{
+ val bmp=android.graphics.Bitmap.createBitmap(32,48,android.graphics.Bitmap.Config.ARGB_8888)
+ val canvas=android.graphics.Canvas(bmp)
+ val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+ paint.color=android.graphics.Color.WHITE
+ canvas.drawRoundRect(3f,1f,29f,47f,8f,8f,paint)
+ paint.color=android.graphics.Color.rgb(24,30,39)
+ canvas.drawRoundRect(5f,3f,27f,45f,6f,6f,paint)
+ listOf(11f to android.graphics.Color.rgb(235,90,90),24f to android.graphics.Color.rgb(250,193,70),37f to android.graphics.Color.rgb(88,189,129)).forEach{(y,color)->
+  paint.color=color;canvas.drawCircle(16f,y,4.5f,paint)
+ }
+ return bmp
+}

@@ -9,6 +9,11 @@ class CameraCandidatePolicyTest{
   assertTrue(CameraCandidatePolicy.decode(longArrayOf(1,1),doubleArrayOf(44.0,44.0),doubleArrayOf(11.0,11.0),arrayOf("fixed","fixed")).isEmpty())
   assertTrue(CameraCandidatePolicy.decode(longArrayOf(1),doubleArrayOf(Double.NaN),doubleArrayOf(11.0),arrayOf("fixed")).isEmpty())
  }
+ @Test fun signalNamespace(){
+  assertEquals(CameraCandidateKind.SIGNAL,CameraCandidatePolicy.decode(longArrayOf(-10),doubleArrayOf(44.0),doubleArrayOf(11.0),arrayOf("signal")).single().kind)
+  assertTrue(CameraCandidatePolicy.decode(longArrayOf(10),doubleArrayOf(44.0),doubleArrayOf(11.0),arrayOf("signal")).isEmpty())
+  assertTrue(CameraCandidatePolicy.decode(longArrayOf(-10),doubleArrayOf(44.0),doubleArrayOf(11.0),arrayOf("fixed")).isEmpty())
+ }
  @Test fun expiryAndJump(){
   val f=GpsFix(44.0,11.0,5f,10f,0.5f,10_000_000_000L)
   assertTrue(CameraCandidatePolicy.retain(f,f,10_100_000_000L))
