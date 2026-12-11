@@ -40,6 +40,7 @@ internal class SharedRoadProbe(context:Context,private val report:(Int?,Int?,Boo
  private var pending=0
  private var serial=0
  private var expectedFix:Long?=null
+ var onOwnLimit:((Int?,Long?,String?)->Unit)?=null
  private var expectedLegacy:Int?=null
  private var lastFix=0L
  private var closed=false
@@ -94,11 +95,15 @@ internal class SharedRoadProbe(context:Context,private val report:(Int?,Int?,Boo
   val now=SystemClock.elapsedRealtime()
   when(op){
    1->{owned=ok;claimedAt=now;nextClaim=now+5000;if(!ok)send(3)}
-   2->{if(ok)send(3) else {owned=false;expectedFix=null;expectedLegacy=null;nextClaim=now+3000;report(null,null,false,true)}}
+   2->{if(ok)send(3) else {onOwnLimit?.invoke(null,null,null);owned=false;expectedFix=null;expectedLegacy=null;nextClaim=now+3000;report(null,null,false,true)}}
    3->{
     val readOnly=!owned
     val road=if(ok&&m.data.containsKey("kmh"))SharedRoadPolicy.freshLimit(m.data.getInt("kmh"),m.data.getLong("fixElapsed"),m.data.getLong("issuedElapsed"),m.data.getLong("issuedWall"),m.data.getLong("datasetTimestamp"),now,System.currentTimeMillis(),expectedFix)else null
     report(road,expectedLegacy,readOnly,!ok)
+    val origin=m.data.getString("origin")
+    if(owned&&expectedFix!=null&&road!=null&&origin in setOf("EXPLICIT_OSM","ENCODED_IMPLICIT","LEGACY_NUMERIC"))
+     onOwnLimit?.invoke(road,expectedFix,origin)
+    else onOwnLimit?.invoke(null,null,null)
     expectedFix=null;expectedLegacy=null
    }
   }
@@ -122,6 +127,7 @@ internal class SharedRoadProbe(context:Context,private val report:(Int?,Int?,Boo
   })
  }
  fun disconnect(){
+  onOwnLimit?.invoke(null,null,null)
   handler.removeCallbacks(timeout)
   val remote=service;val back=reply
   if(remote!=null&&back!=null&&owned)runCatching{remote.send(Message.obtain(null,4,1,++serial).apply{replyTo=back})}

@@ -29,6 +29,8 @@ internal class LibraryStore(context: Context) {
  }
  fun routePrefs()=RoutePrefs(prefs.getBoolean("avoidToll",false),prefs.getBoolean("avoidMotorway",false),prefs.getBoolean("avoidFerry",false),prefs.getBoolean("avoidUnpaved",false))
  fun setRoutePrefs(p:RoutePrefs){prefs.edit().putBoolean("avoidToll",p.toll).putBoolean("avoidMotorway",p.motorway).putBoolean("avoidFerry",p.ferry).putBoolean("avoidUnpaved",p.unpaved).apply()}
+ fun freeDriveLimits()=prefs.getBoolean("freeDriveLimits",true)
+ fun setFreeDriveLimits(value:Boolean){prefs.edit().putBoolean("freeDriveLimits",value).apply()}
  fun sharedRoadTest()=prefs.getBoolean("sharedRoadTest",false)
  fun setSharedRoadTest(value:Boolean){prefs.edit().putBoolean("sharedRoadTest",value).apply()}
  fun visualSpeedWarning()=prefs.getBoolean("visualSpeedWarning",true)
