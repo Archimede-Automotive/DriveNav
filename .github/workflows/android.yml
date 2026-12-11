@@ -1,7 +1,7 @@
 name: Android CI
 on:
   push:
-    branches: [main, feature/offline-privacy-20261210, road-feedback-ci-20261210, release/0.3.16-road-feedback, fix/maps-share-resolution-20261210, fix/maps-poi-20261210, release/0.3.17-maps-poi, feature/shared-road-shadow-20261211, feature/fast-rerouting-20261211, feature/fast-rerouting-audio-20261211, release/0.3.18-integrated-road, feature/free-drive-alerts-20261211, release/0.3.19-free-drive, feature/toll-evidence-20261211, release/0.3.20-central-road]
+    branches: [main, feature/offline-privacy-20261210, road-feedback-ci-20261210, release/0.3.16-road-feedback, fix/maps-share-resolution-20261210, fix/maps-poi-20261210, release/0.3.17-maps-poi, feature/shared-road-shadow-20261211, feature/fast-rerouting-20261211, feature/fast-rerouting-audio-20261211, release/0.3.18-integrated-road, feature/free-drive-alerts-20261211, release/0.3.19-free-drive, feature/toll-evidence-20261211, release/0.3.20-central-road, feature/viewport-points-20261211]
     paths: ['app/**','*.gradle.kts','gradle.properties','scripts/patch_brouter_objective.py','.github/workflows/android.yml']
   pull_request:
     branches: [main, 'feature/0.3.13-smart-navigation', 'feature/offline-privacy-20261210']
