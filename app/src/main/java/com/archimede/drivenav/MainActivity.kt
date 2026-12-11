@@ -137,6 +137,7 @@ class MainActivity:ComponentActivity(){
  var voiceVolume by remember{mutableFloatStateOf(store.voiceVolume())}
  var speedWarningEnabled by remember{mutableStateOf(store.speedWarning())}
  var visualSpeedWarning by remember{mutableStateOf(store.visualSpeedWarning())}
+ var sharedRoadTest by remember{mutableStateOf(store.sharedRoadTest())}
  var approximateSpeedWarning by remember{mutableStateOf(store.approximateSpeedWarning())}
  var gpsEnabled by rememberSaveable{mutableStateOf(store.gpsEnabled(preciseGpsAllowed(context)))}
  var pendingRoute by remember{mutableStateOf(false)}
@@ -334,6 +335,8 @@ class MainActivity:ComponentActivity(){
       ListItem(headlineContent={Text("Avviso acustico limite velocità")},supportingContent={Text("Indipendente dalla voce delle manovre; usa il volume voce locale.")},trailingContent={Switch(checked=speedWarningEnabled,onCheckedChange={speedWarningEnabled=it;store.setSpeedWarning(it)})})
       ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Se disattivato, i limiti ≈ non generano avvisi visivi o vocali. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
       Text("Soglia di notifica: +3 km/h; non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
+      ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Solo confronto offline. Attiva il test in DriveRoad e installa un archivio. I limiti visualizzati restano quelli attuali.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
+      if(sharedRoadTest)Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
       OutlinedButton(enabled=!routeFollowing&&!routeBusy,onClick={
        try{
         context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).setClassName("com.archimede.driveroad","com.archimede.driveroad.manager.ManagerActivity").addCategory(android.content.Intent.CATEGORY_LAUNCHER))

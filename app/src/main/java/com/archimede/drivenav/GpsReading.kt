@@ -64,7 +64,7 @@ internal class GpsMonitor(context:Context){
  }
  private val listener=object:LocationListener{
   override fun onLocationChanged(location:Location){
-   if(!listening||lease.idle()||!preciseGpsAllowed(app))return
+   if(!listening||lease.idle()||!preciseGpsAllowed(app)||location.isFromMockProvider)return
    val candidate=GpsFix(location.latitude,location.longitude,if(location.hasAccuracy())location.accuracy else Float.NaN,
     location.speed.takeIf{location.hasSpeed()},location.speedAccuracyMetersPerSecond.takeIf{location.hasSpeedAccuracy()},location.elapsedRealtimeNanos,
     location.bearing.takeIf{location.hasBearing()},location.bearingAccuracyDegrees.takeIf{location.hasBearingAccuracy()})

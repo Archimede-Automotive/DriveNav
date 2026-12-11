@@ -18,6 +18,7 @@ internal class RouteState{
  val overview=mutableStateOf(false)
  val arrivalNotice=mutableStateOf<ArrivalNotice?>(null)
  val initialJourneySeconds=mutableIntStateOf(0)
+ val sharedRoadStats=mutableStateOf(com.archimede.roadshared.SharedRoadStats())
  val routeProgress=mutableStateOf<RouteProgress?>(null)
  val progressState=mutableStateOf(ProgressState.WAITING)
  var trackedPreview:RoutePreview?=null

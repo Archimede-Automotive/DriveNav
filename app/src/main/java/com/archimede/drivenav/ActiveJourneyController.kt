@@ -14,6 +14,7 @@ internal class ActiveJourneyController(
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
  private val monitor=NavigationGps.monitor(app)
  private val voice=OfflineVoice(app)
+ private var sharedRoad:com.archimede.roadshared.SharedRoadProbe?=null
  private var closed=false
  private var active=true
  private var preview:RoutePreview?=null
@@ -30,6 +31,7 @@ internal class ActiveJourneyController(
  private var reminderPending=request.reminder
  private fun selected()=state.routes.value.getOrNull(state.chosen.intValue)?.route?.preview
  fun start(){
+  state.sharedRoadStats.value=com.archimede.roadshared.SharedRoadStats()
   monitor.claim(this,true)
   if(reminderPending)scope.launch{
    try{repeat(20){
@@ -56,22 +58,30 @@ internal class ActiveJourneyController(
    exitIndex=index;exit=value
   }
  }
+ private fun sharedSample(fix:GpsFix?,legacy:Int?){
+  if(!store.sharedRoadTest()){sharedRoad?.close();sharedRoad=null;return}
+  val probe=sharedRoad?:com.archimede.roadshared.SharedRoadProbe(app){a,b,c,d->state.sharedRoadStats.value=state.sharedRoadStats.value.add(a,b,c,d)}.also{sharedRoad=it}
+  probe.offer(fix?.let{com.archimede.roadshared.SharedRoadFix(it.lat,it.lon,it.accuracy.toDouble(),it.elapsedNanos/1000000L,it.bearing?.toDouble()?.takeIf{v->it.bearingAccuracy?.let{a->a in 0f..30f}==true&&v.isFinite()},it.speed?.toDouble()?.takeIf{v->v.isFinite()&&v>=0})},legacy)
+ }
  private suspend fun process(fix:GpsFix?){
   val route=selected()?:return
   val t=trackerFor(route)
   if(fix==null||fix.accuracy>35f){
+   sharedSample(null,null)
    deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
    return
   }
   val before=state.routeProgress.value
   if(before!=null&&fix.elapsedNanos<=before.elapsedNanos)return
   if(GpsPolicy.fresh(fix,SystemClock.elapsedRealtimeNanos())==null){
+   sharedSample(null,null)
    deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
    return
   }
   val (matched,clear)=withContext(Dispatchers.Default){val m=t.match(fix,before);m to (m==null&&t.clearDeviation(fix,before))}
   if(!active||selected()!==route)return
   if(matched==null){
+   sharedSample(fix,null)
    deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
    state.progressState.value=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
    arrival=ArrivalEvidence();warning=SpeedWarning()
@@ -97,6 +107,7 @@ internal class ActiveJourneyController(
    currentGuidance.candidate(maneuver,fix.speed)?.let{prompt->voice.speak(prompt.text,request.volume,onCompleted={if(guidance===currentGuidance)currentGuidance.mark(prompt)})}
   }
   val limit=t.limit(matched)
+  sharedSample(fix,limit?.kmh)
   val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
   if(store.speedWarning()&&!reminderPending){
    val approximate=store.approximateSpeedWarning()
@@ -159,7 +170,7 @@ internal class ActiveJourneyController(
  }
  private fun arrive(near:Boolean){
   if(!active)return
-  active=false;monitor.release(this);state.endJourney()
+  active=false;sharedRoad?.close();sharedRoad=null;monitor.release(this);state.endJourney()
   val title=if(near)"Sei arrivato!" else "Fine del percorso"
   val text=if(near)"Sei arrivato a destinazione." else "Sei arrivato al termine del percorso, vicino alla destinazione."
   state.arrivalNotice.value=ArrivalNotice(title,request.target.name,SystemClock.elapsedRealtime()+5000L)
@@ -170,5 +181,5 @@ internal class ActiveJourneyController(
   }
  }
  fun end(){if(closed)return;active=false;state.endJourney();state.arrivalNotice.value=null;finish()}
- fun close(){if(closed)return;closed=true;active=false;scope.cancel();monitor.release(this);voice.close()}
+ fun close(){if(closed)return;closed=true;active=false;scope.cancel();sharedRoad?.close();sharedRoad=null;monitor.release(this);voice.close()}
 }
