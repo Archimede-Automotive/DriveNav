@@ -4,9 +4,13 @@ internal enum class CameraCandidateKind(val label:String){
  FIXED("VEL?"),AVERAGE("MEDIA?"),RED_LIGHT("CAM?"),SIGNAL("SEM")
 }
 internal data class CameraCandidate(val id:Long,val lat:Double,val lon:Double,val kind:CameraCandidateKind)
+internal data class MapViewport(val south:Double,val west:Double,val north:Double,val east:Double){
+ fun valid()=listOf(south,west,north,east).all{it.isFinite()}&&south in -85.0..85.0&&north in -85.0..85.0&&west in -180.0..180.0&&east in -180.0..180.0&&north>south&&east>west&&north-south<=2.0&&east-west<=2.0
+ fun contains(p:CameraCandidate)=p.lat in south..north&&p.lon in west..east
+}
 internal object CameraCandidatePolicy{
- fun decode(ids:LongArray?,lats:DoubleArray?,lons:DoubleArray?,types:Array<String>?):List<CameraCandidate>{
-  if(ids==null||lats==null||lons==null||types==null||ids.size>128||lats.size!=ids.size||lons.size!=ids.size||types.size!=ids.size||ids.distinct().size!=ids.size)return emptyList()
+ fun decode(ids:LongArray?,lats:DoubleArray?,lons:DoubleArray?,types:Array<String>?,maxPoints:Int=128):List<CameraCandidate>{
+  if(ids==null||lats==null||lons==null||types==null||ids.size>maxPoints.coerceIn(1,512)||lats.size!=ids.size||lons.size!=ids.size||types.size!=ids.size||ids.distinct().size!=ids.size)return emptyList()
   val out=ArrayList<CameraCandidate>()
   for(i in ids.indices){
    if(ids[i]==0L||ids[i]==Long.MIN_VALUE||!lats[i].isFinite()||lats[i] !in -85.0..85.0||!lons[i].isFinite()||lons[i] !in -180.0..180.0)return emptyList()
