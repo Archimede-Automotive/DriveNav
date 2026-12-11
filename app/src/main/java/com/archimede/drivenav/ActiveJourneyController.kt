@@ -47,8 +47,10 @@ internal class ActiveJourneyController(
      val latest=FreeDriveLimitPolicy.eligible(monitor.reading.fix,now)
      val accepted=FreeDriveLimitPolicy.current(centralSample,latest,now)
      state.centralLimit.value=accepted?.limit
-     if(accepted==null){centralWarning=SpeedWarning();lastCentralWarningFix=0L}
-     else if(accepted.fix.elapsedNanos>lastCentralWarningFix){
+     if(latest==null){clearCentral()}
+     // A new GPS fix can arrive before its IPC reply. No stale limit is shown or used;
+     // retain only debounce evidence until a valid reply or an explicit invalidation.
+     else if(accepted!=null&&accepted.fix.elapsedNanos>lastCentralWarningFix){
       lastCentralWarningFix=accepted.fix.elapsedNanos
       val a=SpeedAdvisoryPolicy.freshSpeed(accepted.fix,now)
       val b=SpeedAdvisoryPolicy.freshSpeed(latest,now)

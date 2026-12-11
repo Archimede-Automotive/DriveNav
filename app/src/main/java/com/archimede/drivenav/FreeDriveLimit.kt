@@ -53,8 +53,9 @@ import kotlinx.coroutines.delay
      probe.offer(SharedRoadFix(fix.lat,fix.lon,fix.accuracy.toDouble(),elapsed,fix.bearing?.toDouble(),fix.speed?.toDouble()),null)
      val accepted=FreeDriveLimitPolicy.current(sample,fix,now)
      shown=accepted?.limit
-     if(accepted==null){warning=SpeedWarning();lastWarnFix=0L}
-     else if(accepted.fix.elapsedNanos>lastWarnFix){
+     // A brief pending IPC reply is not an explicit unknown-road response.
+     // No warning is emitted without a fresh accepted sample; SpeedWarning resets on >3s gap.
+     if(accepted!=null&&accepted.fix.elapsedNanos>lastWarnFix){
       lastWarnFix=accepted.fix.elapsedNanos
       val firstSpeed=SpeedAdvisoryPolicy.freshSpeed(accepted.fix,now)
       val currentSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,now)
