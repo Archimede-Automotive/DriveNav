@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.Locale
 internal class OfflineVoice(context:Context){
  private val handler=Handler(Looper.getMainLooper())
+ private val waveDuck=WaveDuckClient(context.applicationContext)
  private val audio=context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
  private val attrs=AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
  private var engine:TextToSpeech?=null
@@ -54,15 +55,16 @@ internal class OfflineVoice(context:Context){
   val request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setOnAudioFocusChangeListener({change->if(change<0&&serial==requestSerial)stop()},handler).build()
   if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){android.util.Log.d("DriveNavAudio","focus denied");return false}
   focus=request
+  waveDuck.begin()
   val id="drivenav-"+(++serial);active=id;busy=true;completion=onCompleted
   val args=Bundle().apply{putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume.coerceIn(0f,1f))}
   if(t.speak(message,TextToSpeech.QUEUE_FLUSH,args,id)!=TextToSpeech.SUCCESS){finish(id);return false}
   handler.postDelayed(timeout,20000)
   return true
  }
- private fun finish(id:String?,completed:Boolean=false){if(id!=null&&active==id){val done=completion;completion=null;active=null;busy=false;handler.removeCallbacks(timeout);focus?.let{audio.abandonAudioFocusRequest(it)};focus=null;if(completed)done?.invoke() else android.util.Log.d("DriveNavAudio","utterance interrupted")}}
+ private fun finish(id:String?,completed:Boolean=false){if(id!=null&&active==id){val done=completion;completion=null;active=null;busy=false;handler.removeCallbacks(timeout);waveDuck.end();focus?.let{audio.abandonAudioFocusRequest(it)};focus=null;if(completed)done?.invoke() else android.util.Log.d("DriveNavAudio","utterance interrupted")}}
  fun stop(){val id=active;engine?.stop();finish(id)}
- fun close(){closed=true;stop();ready=false;engine?.shutdown();engine=null}
+ fun close(){closed=true;stop();waveDuck.close();ready=false;engine?.shutdown();engine=null}
 }
 @Composable internal fun rememberOfflineVoice(context:Context):OfflineVoice{
  val voice=remember(context){OfflineVoice(context)}
