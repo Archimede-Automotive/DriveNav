@@ -28,12 +28,12 @@ import kotlinx.coroutines.delay
   if(!enabled||!foreground)return@LaunchedEffect
   var published: MapViewport?=null
   var receivedAt=0L
-  val client=CameraPointClient(app){fix,points->published=fix;receivedAt=SystemClock.elapsedRealtime();result=points}
+  val client=CameraPointClient(app){fix,points->published=fix;receivedAt=SystemClock.elapsedRealtime();result=if(fix==latest)points else emptyList()}
   try{
    while(true){
     val area=latest?.takeIf{it.valid()}
     if(published!=area||SystemClock.elapsedRealtime()-receivedAt>8000L){published=null;result=emptyList()}
-    if(area!=null)client.offer(area)else if(published!=null)client.disconnect()
+    if(area!=null)client.offer(area)else client.disconnect()
     delay(250)
    }
   }finally{client.close();result=emptyList()}
