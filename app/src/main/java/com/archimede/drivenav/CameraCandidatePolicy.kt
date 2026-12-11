@@ -9,7 +9,7 @@ internal object CameraCandidatePolicy{
   if(ids==null||lats==null||lons==null||types==null||ids.size>128||lats.size!=ids.size||lons.size!=ids.size||types.size!=ids.size||ids.distinct().size!=ids.size)return emptyList()
   val out=ArrayList<CameraCandidate>()
   for(i in ids.indices){
-   if(ids[i]==0||ids[i]==Long.MIN_VALUE||!lats[i].isFinite()||lats[i] !in -85.0..85.0||!lons[i].isFinite()||lons[i] !in -180.0..180.0)return emptyList()
+   if(ids[i]==0L||ids[i]==Long.MIN_VALUE||!lats[i].isFinite()||lats[i] !in -85.0..85.0||!lons[i].isFinite()||lons[i] !in -180.0..180.0)return emptyList()
    val kind=when(types[i]){"fixed"->CameraCandidateKind.FIXED;"average"->CameraCandidateKind.AVERAGE;"red_light"->CameraCandidateKind.RED_LIGHT;"signal"->CameraCandidateKind.SIGNAL;else->return emptyList()}
    if((ids[i]<0)!=(kind==CameraCandidateKind.SIGNAL))return emptyList()
    out.add(CameraCandidate(ids[i],lats[i],lons[i],kind))
