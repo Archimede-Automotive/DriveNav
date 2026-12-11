@@ -22,4 +22,9 @@ class JourneyFeedbackPolicyTest {
   assertEquals("1 chilometro",VoiceGuidance.distancePhrase(1000))
   assertEquals("2,1 chilometri",VoiceGuidance.distancePhrase(2100))
  }
+ @org.junit.Test fun rawReferenceOnlyBeforeFailedAttempt(){
+  org.junit.Assert.assertTrue(JourneyFeedbackPolicy.reuseReference(0))
+  org.junit.Assert.assertFalse(JourneyFeedbackPolicy.reuseReference(1))
+  org.junit.Assert.assertFalse(JourneyFeedbackPolicy.reuseReference(10))
+ }
 }

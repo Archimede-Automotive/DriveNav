@@ -138,6 +138,8 @@ class MainActivity:ComponentActivity(){
  var speedAlertMode by remember{mutableStateOf(store.speedAlertMode())}
  var speedAlertVolume by remember{mutableFloatStateOf(store.speedAlertVolume())}
  var visualSpeedWarning by remember{mutableStateOf(store.visualSpeedWarning())}
+ var roadDiagnostics by remember{mutableStateOf<List<String>>(emptyList())}
+ var roadDiagnosticBusy by remember{mutableStateOf(false)}
  var sharedRoadTest by remember{mutableStateOf(store.sharedRoadTest())}
   var centralRoadLimits by remember{mutableStateOf(store.centralRoadLimits())}
  var freeDriveLimits by remember{mutableStateOf(store.freeDriveLimits())}
@@ -360,6 +362,12 @@ class MainActivity:ComponentActivity(){
        ListItem(headlineContent={Text("Limiti centralizzati DriveRoad in navigazione")},supportingContent={Text("Stessa fonte del cruscotto. Richiede servizio limiti e archivio attivo in DriveRoad. Se disattivi l'opzione, usa i limiti RD5. Dati incerti: nessun limite e nessun avviso.")},trailingContent={Switch(centralRoadLimits,{centralRoadLimits=it;store.setCentralRoadLimits(it);session.centralLimit.value=null})})
        ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Statistiche di confronto con RD5. Non cambia la fonte operativa selezionata.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
       if(sharedRoadTest)Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
+      OutlinedButton(enabled=!roadDiagnosticBusy&&!routeBusy,onClick={scope.launch{
+       roadDiagnosticBusy=true
+       try{roadDiagnostics=com.archimede.roadshared.RoadConnectionDiagnostics.run(context)}finally{roadDiagnosticBusy=false}
+      }},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(roadDiagnosticBusy)"Verifica in corso…" else "Verifica comunicazione DriveRoad")}
+      roadDiagnostics.forEach{Text(it,style=MaterialTheme.typography.bodyMedium)}
+      Text("Test locale senza GPS. Archivi selezionati non equivalgono a integrità verificata.",style=MaterialTheme.typography.bodySmall)
       session.rerouteTiming.value?.let{Text("Ultimo ricalcolo · "+it.summary(),style=MaterialTheme.typography.bodySmall)}
       OutlinedButton(enabled=!routeFollowing&&!routeBusy,onClick={
        try{
