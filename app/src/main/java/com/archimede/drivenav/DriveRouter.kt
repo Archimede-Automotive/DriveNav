@@ -57,17 +57,6 @@ internal class DriveRouter(private val context:Context,private val store:Library
   val file=File(dir,"route-"+short+"-"+prefs.hashCode()+".brf")
   if(!file.isFile||file.readText()!=p)file.writeText(p);return file
  }
- private fun tags(rows:List<String>,distance:Int):Pair<Boolean,Boolean>{
-  var metres=0L;var toll=false
-  for(row in rows){
-   val fields=row.split('\t')
-   if(fields.size<11)continue
-   metres+=(fields[3].toLongOrNull()?:0L).coerceAtLeast(0)
-   val way=fields[9];val node=fields[10]
-   if(Regex("(^|\\s)toll(:motorcar|:motor_vehicle)?=yes(\\s|$)").containsMatchIn(way)||Regex("(^|\\s)barrier=toll_booth(\\s|$)").containsMatchIn(node))toll=true
-  }
-  return toll to (metres>=distance*0.95 && rows.isNotEmpty())
- }
  suspend fun calculate(tree:Uri,from:RoutePoint,to:RoutePoint,prefs:RoutePrefs,onUpdate:(RouteBatch)->Unit={},single:Boolean=false,shortOnly:Boolean=false,reference:RawRouteReference?=null,heading:Int?=null,requireFree:Boolean=false):RouteBatch=suspendCancellableCoroutine{cont->
   val queuedAt=SystemClock.elapsedRealtime()
   val active=AtomicReference<RoutingEngine?>(null)
@@ -107,8 +96,9 @@ internal class DriveRouter(private val context:Context,private val store:Library
       if(!cont.isActive||timedOut.get()||e.errorMessage!=null||t==null||t.nodes.size !in 2..200_000||t.distance<=0||t.totalSeconds<=0){partial=true;failure=if(timedOut.get())RouteFailure.TIMEOUT else RoutingModels.classify(e.errorMessage);return}
       val route=t.nodes.map{RoutePoint(it.iLat/1e6-90.0,it.iLon/1e6-180.0)}
       if(route.any{!it.valid()}){partial=true;return}
-      val (paid,complete)=tags(t.aggregateMessages(),t.distance)
-      if((p.toll&&paid)||(requireFree&&(!complete||paid))){partial=true;failure=RouteFailure.NO_ROUTE;return}
+      val toll=RouteTollEvidence.evaluate(t.aggregateMessages(),t.distance)
+      val paid=toll.paid;val complete=toll.complete
+      if((p.toll&&(paid||toll.unresolvedCharge))||(requireFree&&(!complete||paid))){partial=true;failure=RouteFailure.NO_ROUTE;return}
       val linkTags=DriveNavHints.linkTags(t)
       val hints=DriveNavHints.read(t).mapNotNull{h->runCatching{RouteManeuver(h.index,h.endIndex,ManeuverKind.valueOf(h.kind),h.exit,roundaboutClockwise(route,h.index,h.endIndex,h.clockwise),roundaboutExitAngle(route,h.index,h.endIndex),motorwayExit(linkTags,h.index))}.getOrNull()}
       val nextRaw=e.foundRawTrack?.takeIf{!it.isDirty&&it.endPoint!=null&&it.nodes.size in 2..200_000}
