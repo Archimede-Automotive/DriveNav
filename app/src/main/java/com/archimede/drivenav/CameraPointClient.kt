@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.delay
 
 /** Only foreground map, read-only points. No warning, no second location listener. */
-@Composable internal fun rememberCameraCandidates(gps:GpsReading,enabled:Boolean):List<CameraCandidate>{
+@Composable internal fun rememberCameraCandidates(viewport:MapViewport?,enabled:Boolean):List<CameraCandidate>{
  val app=LocalContext.current.applicationContext
  val lifecycle=LocalLifecycleOwner.current.lifecycle
  var foreground by remember(lifecycle){mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
@@ -21,26 +21,26 @@ import kotlinx.coroutines.delay
   lifecycle.addObserver(observer)
   onDispose{lifecycle.removeObserver(observer)}
  }
- val latest by rememberUpdatedState(gps.fix)
+ val latest by rememberUpdatedState(viewport)
  var result by remember{mutableStateOf<List<CameraCandidate>>(emptyList())}
  LaunchedEffect(enabled,foreground){
   result=emptyList()
   if(!enabled||!foreground)return@LaunchedEffect
-  var published: GpsFix?=null
-  val client=CameraPointClient(app){fix,points->published=fix;result=points}
+  var published: MapViewport?=null
+  var receivedAt=0L
+  val client=CameraPointClient(app){fix,points->published=fix;receivedAt=SystemClock.elapsedRealtime();result=points}
   try{
    while(true){
-    val now=SystemClock.elapsedRealtimeNanos()
-    val fix=CameraCandidatePolicy.freshFix(latest,now)
-    if(!CameraCandidatePolicy.retain(published,fix,now)){published=null;result=emptyList()}
-    if(fix==null)client.disconnect()else client.offer(fix)
+    val area=latest?.takeIf{it.valid()}
+    if(published!=area||SystemClock.elapsedRealtime()-receivedAt>8000L){published=null;result=emptyList()}
+    if(area!=null)client.offer(area)else if(published!=null)client.disconnect()
     delay(250)
    }
   }finally{client.close();result=emptyList()}
  }
- return if(enabled&&foreground)result else emptyList()
+ return if(enabled&&foreground&&viewport?.valid()==true)result.filter{viewport.contains(it)} else emptyList()
 }
-private class CameraPointClient(context:Context,private val report:(GpsFix?,List<CameraCandidate>)->Unit):AutoCloseable{
+private class CameraPointClient(context:Context,private val report:(MapViewport?,List<CameraCandidate>)->Unit):AutoCloseable{
  private val app=context.applicationContext
  private val handler=Handler(Looper.getMainLooper())
  private val component=ComponentName("com.archimede.driveroad","com.archimede.driveroad.manager.CameraCandidateService")
@@ -49,7 +49,7 @@ private class CameraPointClient(context:Context,private val report:(GpsFix?,List
  private var conn:ServiceConnection?=null
  private var remote:Messenger?=null
  private var back:Messenger?=null
- private var pending:GpsFix?=null
+ private var pending:MapViewport?=null
  private var serial=0
  private var nextBind=0L
  private var nextQuery=0L
@@ -95,12 +95,11 @@ private class CameraPointClient(context:Context,private val report:(GpsFix?,List
   if(m.sendingUid!=peer||m.what!=100||m.arg1!=1||m.arg2!=serial)return
   pending=null;handler.removeCallbacks(timeout)
   val data=m.data
-  val now=SystemClock.elapsedRealtimeNanos()
-  if(!data.getBoolean("ok")||data.getLong("fixElapsed")!=fix.elapsedNanos/1_000_000L||now-fix.elapsedNanos !in 0L..2_500_000_000L){report(null,emptyList());return}
-  val points=CameraCandidatePolicy.decode(data.getLongArray("ids"),data.getDoubleArray("lats"),data.getDoubleArray("lons"),data.getStringArray("types"))
+  if(!data.getBoolean("ok")||data.containsKey("fixElapsed")){report(null,emptyList());return}
+  val points=CameraCandidatePolicy.decode(data.getLongArray("ids"),data.getDoubleArray("lats"),data.getDoubleArray("lons"),data.getStringArray("types"),512).filter{fix.contains(it)}
   report(fix,points)
  }
- fun offer(fix:GpsFix){
+ fun offer(fix:MapViewport){
   if(closed)return
   val now=SystemClock.elapsedRealtime()
   if(remote==null){connect(now);return}
@@ -108,9 +107,9 @@ private class CameraPointClient(context:Context,private val report:(GpsFix?,List
   nextQuery=now+2500L
   pending=fix
   try{
-   remote?.send(Message.obtain(null,2,1,++serial).apply{
+   remote?.send(Message.obtain(null,3,1,++serial).apply{
     replyTo=back
-    data=Bundle().apply{putDouble("lat",fix.lat);putDouble("lon",fix.lon);putDouble("accuracy",fix.accuracy.toDouble());putLong("fixElapsed",fix.elapsedNanos/1_000_000L)}
+    data=Bundle().apply{putDouble("south",fix.south);putDouble("west",fix.west);putDouble("north",fix.north);putDouble("east",fix.east)}
    })
    handler.postDelayed(timeout,3000)
   }catch(_:Exception){disconnect()}
