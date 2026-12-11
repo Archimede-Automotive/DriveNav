@@ -13,4 +13,11 @@ class SharedRoadPolicyTest{
   val s=SharedRoadStats().add(70,70,false,false).add(50,90,false,false).add(null,null,false,false).add(70,null,true,false)
   assertEquals(1,s.agree);assertEquals(1,s.differ);assertEquals(1,s.unknown);assertEquals(1,s.reader)
  }
+
+ @Test fun boundedUnknownReasons(){
+  val stats=SharedRoadStats().addReason("AMBIGUOUS").addReason("AMBIGUOUS").addReason("untrusted")
+  assertEquals(2,stats.reasons["AMBIGUOUS"])
+  assertEquals(1,stats.reasons["OTHER"])
+  assertFalse(stats.reasonSummary().contains("untrusted"))
+ }
 }

@@ -361,7 +361,10 @@ class MainActivity:ComponentActivity(){
        ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Richiede archivio semafori in DriveRoad; non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
        ListItem(headlineContent={Text("Limiti centralizzati DriveRoad in navigazione")},supportingContent={Text("Stessa fonte del cruscotto. Richiede servizio limiti e archivio attivo in DriveRoad. Se disattivi l'opzione, usa i limiti RD5. Dati incerti: nessun limite e nessun avviso.")},trailingContent={Switch(centralRoadLimits,{centralRoadLimits=it;store.setCentralRoadLimits(it);session.centralLimit.value=null})})
        ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Statistiche di confronto con RD5. Non cambia la fonte operativa selezionata.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
-      if(sharedRoadTest)Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
+      if(sharedRoadTest){
+       Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
+       session.sharedRoadStats.value.reasonSummary().takeIf{it.isNotEmpty()}?.let{Text("Motivi delle risposte senza limite · "+it,style=MaterialTheme.typography.bodySmall)}
+      }
       OutlinedButton(enabled=!roadDiagnosticBusy&&!routeBusy,onClick={scope.launch{
        roadDiagnosticBusy=true
        try{roadDiagnostics=com.archimede.roadshared.RoadConnectionDiagnostics.run(context)}finally{roadDiagnosticBusy=false}

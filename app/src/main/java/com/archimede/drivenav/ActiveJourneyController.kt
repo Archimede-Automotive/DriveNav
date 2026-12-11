@@ -95,6 +95,7 @@ internal class ActiveJourneyController(
   if(!store.sharedRoadTest()&&!store.centralRoadLimits()){sharedRoad?.close();sharedRoad=null;sharedFixes.clear();clearCentral();return}
   val probe=sharedRoad?:com.archimede.roadshared.SharedRoadProbe(app){a,b,c,d->state.sharedRoadStats.value=state.sharedRoadStats.value.add(a,b,c,d)}.also{p->
    sharedRoad=p
+   p.onUnknownReason={reason->state.sharedRoadStats.value=state.sharedRoadStats.value.addReason(reason)}
    p.onOwnLimit={kmh,elapsed,origin->
     val f=elapsed?.let{sharedFixes[it]}
     val limit=kmh?.let{FreeDriveLimitPolicy.fromOrigin(it,origin)}

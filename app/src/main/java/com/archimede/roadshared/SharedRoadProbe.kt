@@ -6,14 +6,20 @@ import android.os.*
 import java.security.MessageDigest
 
 internal data class SharedRoadFix(val lat:Double,val lon:Double,val accuracy:Double,val elapsed:Long,val bearing:Double?,val speed:Double?)
-internal data class SharedRoadStats(val known:Int=0,val unknown:Int=0,val agree:Int=0,val differ:Int=0,val reader:Int=0,val errors:Int=0){
+internal data class SharedRoadStats(val known:Int=0,val unknown:Int=0,val agree:Int=0,val differ:Int=0,val reader:Int=0,val errors:Int=0,val reasons:Map<String,Int> = emptyMap()){
  fun add(road:Int?,legacy:Int?,readOnly:Boolean,error:Boolean)=when{
   error->copy(errors=errors+1)
   readOnly->copy(reader=reader+1)
   road==null->copy(unknown=unknown+1)
   else->copy(known=known+1,agree=agree+if(legacy==road)1 else 0,differ=differ+if(legacy!=null&&legacy!=road)1 else 0)
  }
+ fun addReason(raw:String):SharedRoadStats{
+  val code=if(raw in setOf("NO_RUNTIME","NO_OBSERVATION","WARMING_UP","INVALID_FIX","STALE_FIX","LOW_ACCURACY","INSUFFICIENT_MOTION","NO_DATA","NO_CANDIDATES","DATA_ERROR","STALE_DATA","OVERFLOW","DISTANCE","DIRECTION","DISCONTINUITY","AMBIGUOUS","MATCHED_UNKNOWN_LIMIT","MATCHED","CORRELATION_FAILED","STALE_SNAPSHOT","CLIENT_REJECTED","REQUEST_REJECTED","LEGACY_UNKNOWN"))raw else "OTHER"
+  val count=(reasons[code]?:0).coerceAtMost(Int.MAX_VALUE-1)+1
+  return copy(reasons=reasons+(code to count))
+ }
  fun summary()="DriveRoad · noti $known · ignoti $unknown · uguali $agree · diversi $differ · letture $reader · errori $errors"
+ fun reasonSummary()=reasons.entries.sortedByDescending{it.value}.joinToString(" · "){it.key+": "+it.value}
 }
 internal object SharedRoadPolicy {
  fun freshLimit(kmh:Int,fix:Long,issued:Long,wallIssued:Long,dataset:Long,now:Long,wall:Long,expected:Long?):Int? =
@@ -41,6 +47,7 @@ internal class SharedRoadProbe(context:Context,private val report:(Int?,Int?,Boo
  private var serial=0
  private var expectedFix:Long?=null
  var onOwnLimit:((Int?,Long?,String?)->Unit)?=null
+ var onUnknownReason:((String)->Unit)?=null
  private var expectedLegacy:Int?=null
  private var lastFix=0L
  private var closed=false
@@ -100,6 +107,7 @@ internal class SharedRoadProbe(context:Context,private val report:(Int?,Int?,Boo
     val readOnly=!owned
     val road=if(ok&&m.data.containsKey("kmh"))SharedRoadPolicy.freshLimit(m.data.getInt("kmh"),m.data.getLong("fixElapsed"),m.data.getLong("issuedElapsed"),m.data.getLong("issuedWall"),m.data.getLong("datasetTimestamp"),now,System.currentTimeMillis(),expectedFix)else null
     report(road,expectedLegacy,readOnly,!ok)
+    if(road==null)onUnknownReason?.invoke(when{!ok->"REQUEST_REJECTED";m.data.containsKey("kmh")->"CLIENT_REJECTED";else->m.data.getString("matchStage")?:"LEGACY_UNKNOWN"})
     val origin=m.data.getString("origin")
     val producerFix=m.data.getLong("producerFixElapsed",-1L)
     val correlated=op==5&&expectedFix?.let{it>0&&producerFix>0&&kotlin.math.abs(it-producerFix)<=500L&&now-producerFix in 0L..1500L}==true
