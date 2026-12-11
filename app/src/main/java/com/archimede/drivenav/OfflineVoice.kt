@@ -3,6 +3,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +15,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.Locale
 internal class OfflineVoice(context:Context){
+ private val app=context.applicationContext
+ private var beepPlayer:MediaPlayer?=null
  private val handler=Handler(Looper.getMainLooper())
  private val waveDuck=WaveDuckClient(context.applicationContext)
  private val audio=context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -46,23 +49,53 @@ internal class OfflineVoice(context:Context){
    override fun onError(utteranceId:String?,errorCode:Int){handler.post{finish(utteranceId)}}
   })
  }
- fun speak(message:String,volume:Float,interrupt:Boolean=false,onCompleted:(()->Unit)?=null):Boolean{
-  val t=engine?:return false
-  if(!ready||closed||volume<=0f||(!interrupt&&busy))return false
-  if(audio.mode==AudioManager.MODE_IN_CALL||audio.mode==AudioManager.MODE_IN_COMMUNICATION)return false
+ private fun begin(volume:Float,interrupt:Boolean,onCompleted:(()->Unit)?):String?{
+  if(closed||!volume.isFinite()||volume<=0f||(!interrupt&&busy))return null
+  if(audio.mode==AudioManager.MODE_IN_CALL||audio.mode==AudioManager.MODE_IN_COMMUNICATION||audio.mode==AudioManager.MODE_RINGTONE)return null
   if(busy)stop()
   val requestSerial=serial+1
   val request=AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setOnAudioFocusChangeListener({change->if(change<0&&serial==requestSerial)stop()},handler).build()
-  if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){android.util.Log.d("DriveNavAudio","focus denied");return false}
+  if(audio.requestAudioFocus(request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){android.util.Log.d("DriveNavAudio","focus denied");return null}
   focus=request
   waveDuck.begin()
   val id="drivenav-"+(++serial);active=id;busy=true;completion=onCompleted
-  val args=Bundle().apply{putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume.coerceIn(0f,1f))}
-  if(t.speak(message,TextToSpeech.QUEUE_FLUSH,args,id)!=TextToSpeech.SUCCESS){finish(id);return false}
   handler.postDelayed(timeout,20000)
+  return id
+ }
+ private fun submit(message:String,volume:Float,id:String):Boolean{
+  val args=Bundle().apply{putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,volume.coerceIn(0f,1f))}
+  if(!ready||engine?.speak(message,TextToSpeech.QUEUE_FLUSH,args,id)!=TextToSpeech.SUCCESS){finish(id);return false}
   return true
  }
- private fun finish(id:String?,completed:Boolean=false){if(id!=null&&active==id){val done=completion;completion=null;active=null;busy=false;handler.removeCallbacks(timeout);waveDuck.end();focus?.let{audio.abandonAudioFocusRequest(it)};focus=null;if(completed)done?.invoke() else android.util.Log.d("DriveNavAudio","utterance interrupted")}}
+ fun speak(message:String,volume:Float,interrupt:Boolean=false,onCompleted:(()->Unit)?=null):Boolean{
+  if(!ready)return false
+  val id=begin(volume,interrupt,onCompleted)?:return false
+  return submit(message,volume,id)
+ }
+ fun canWarn(mode:SpeedAlertMode,volume:Float)=!closed&&!busy&&volume>0f&&mode!=SpeedAlertMode.OFF&&(!mode.voice||mode.beep||ready)&&
+  audio.mode!=AudioManager.MODE_IN_CALL&&audio.mode!=AudioManager.MODE_IN_COMMUNICATION&&audio.mode!=AudioManager.MODE_RINGTONE
+ fun warn(mode:SpeedAlertMode,approximate:Boolean,volume:Float):Boolean{
+  if(!canWarn(mode,volume))return false
+  val message=SpeedAlertPolicy.phrase(approximate)
+  if(!mode.beep)return speak(message,volume)
+  val id=begin(volume,false,null)?:return false
+  try{
+   val player=MediaPlayer.create(app,R.raw.drive_speed_double_beep,attrs,0)?:error("beep unavailable")
+   beepPlayer=player
+   val level=volume.coerceIn(0f,1f)
+   player.setVolume(level,level)
+   player.setOnErrorListener{_,_,_->finish(id);true}
+   player.setOnCompletionListener{
+    if(active==id&&beepPlayer===player){
+     beepPlayer=null;runCatching{player.release()}
+     if(mode.voice&&ready&&audio.mode==AudioManager.MODE_NORMAL)submit(message,volume,id)else finish(id,true)
+    }
+   }
+   player.start()
+   return true
+  }catch(_:Exception){finish(id);return false}
+ }
+ private fun finish(id:String?,completed:Boolean=false){if(id!=null&&active==id){val done=completion;completion=null;active=null;busy=false;handler.removeCallbacks(timeout);beepPlayer?.let{runCatching{it.release()}};beepPlayer=null;waveDuck.end();focus?.let{audio.abandonAudioFocusRequest(it)};focus=null;if(completed)done?.invoke() else android.util.Log.d("DriveNavAudio","utterance interrupted")}}
  fun stop(){val id=active;engine?.stop();finish(id)}
  fun close(){closed=true;stop();waveDuck.close();ready=false;engine?.shutdown();engine=null}
 }

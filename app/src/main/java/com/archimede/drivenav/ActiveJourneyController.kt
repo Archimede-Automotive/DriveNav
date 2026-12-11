@@ -115,9 +115,10 @@ internal class ActiveJourneyController(
   val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
   if(store.speedWarning()&&!reminderPending){
    val approximate=store.approximateSpeedWarning()
-   val volume=store.voiceVolume()
-   if(warning.observe(limit,warningSpeed,fix.elapsedNanos,approximate,!voice.busy&&voice.ready&&volume>0f)){
-    if(!voice.speak(if(limit?.approximate==true)"Velocità superiore al limite indicativo." else "Limite cartografico superato.",volume))warning.retryUnspoken()
+   val volume=store.speedAlertVolume()
+   val mode=store.speedAlertMode()
+   if(warning.observe(limit,warningSpeed,fix.elapsedNanos,approximate,voice.canWarn(mode,volume))){
+    if(!voice.warn(mode,limit?.approximate==true,volume))warning.retryUnspoken()
    }
   }else warning=SpeedWarning()
  }

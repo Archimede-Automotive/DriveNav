@@ -135,7 +135,8 @@ class MainActivity:ComponentActivity(){
  LaunchedEffect(routeFollowing,miniEnabled,pipSupported){configurePip(routeFollowing&&miniEnabled&&pipSupported)}
  var voiceEnabled by remember{mutableStateOf(store.voiceEnabled())}
  var voiceVolume by remember{mutableFloatStateOf(store.voiceVolume())}
- var speedWarningEnabled by remember{mutableStateOf(store.speedWarning())}
+ var speedAlertMode by remember{mutableStateOf(store.speedAlertMode())}
+ var speedAlertVolume by remember{mutableFloatStateOf(store.speedAlertVolume())}
  var visualSpeedWarning by remember{mutableStateOf(store.visualSpeedWarning())}
  var sharedRoadTest by remember{mutableStateOf(store.sharedRoadTest())}
  var approximateSpeedWarning by remember{mutableStateOf(store.approximateSpeedWarning())}
@@ -202,7 +203,7 @@ class MainActivity:ComponentActivity(){
   val destination=target?:return
   val choice=routes.getOrNull(chosen)?:return
   voice?.stop()
-  if(JourneyRegistry.start(context,JourneyRequest(tree,destination,choice,routePrefs,reminder,voiceEnabled,voiceVolume,speedWarningEnabled))){
+  if(JourneyRegistry.start(context,JourneyRequest(tree,destination,choice,routePrefs,reminder,voiceEnabled,voiceVolume,speedAlertMode!=SpeedAlertMode.OFF))){
    overview=false;showDrivingControls=false;following=true;recenter++;searchOpen=false
    if(reminder)departurePulse++
   }else if(routeError==null)routeError="Impossibile avviare la guida. Controlla il GPS e riprova."
@@ -332,8 +333,18 @@ class MainActivity:ComponentActivity(){
       Text("Itinerari",style=MaterialTheme.typography.titleLarge)
       RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
       ListItem(headlineContent={Text("Avviso visivo limite velocità")},trailingContent={Switch(checked=visualSpeedWarning,onCheckedChange={visualSpeedWarning=it;store.setVisualSpeedWarning(it)})})
-      ListItem(headlineContent={Text("Avviso acustico limite velocità")},supportingContent={Text("Indipendente dalla voce delle manovre; usa il volume voce locale.")},trailingContent={Switch(checked=speedWarningEnabled,onCheckedChange={speedWarningEnabled=it;store.setSpeedWarning(it)})})
-      ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Se disattivato, i limiti ≈ non generano avvisi visivi o vocali. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
+       Text("Avvisi sonori di velocità",style=MaterialTheme.typography.titleMedium)
+       SpeedAlertMode.entries.forEach{mode->
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable{speedAlertMode=mode;store.setSpeedAlertMode(mode);voice?.stop()},verticalAlignment=Alignment.CenterVertically){
+         RadioButton(selected=speedAlertMode==mode,onClick=null)
+         Text(mode.label)
+        }
+       }
+       Text("Volume avvisi · "+(speedAlertVolume*100).toInt()+"%")
+       Slider(value=speedAlertVolume,onValueChange={speedAlertVolume=it;store.setSpeedAlertVolume(it);if(it==0f)voice?.stop()})
+       OutlinedButton(enabled=voice?.canWarn(speedAlertMode,speedAlertVolume)==true,onClick={voice?.warn(speedAlertMode,false,speedAlertVolume)}){Text("Prova avviso")}
+       Text("Indipendente dalla voce delle manovre. Il volume generale non viene modificato.",style=MaterialTheme.typography.bodySmall)
+      ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Se disattivato, i limiti ≈ non generano avvisi visivi o sonori. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
       Text("Soglia di notifica: +3 km/h; non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
       ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Solo confronto offline. Attiva il test in DriveRoad e installa un archivio. I limiti visualizzati restano quelli attuali.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
       if(sharedRoadTest)Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)

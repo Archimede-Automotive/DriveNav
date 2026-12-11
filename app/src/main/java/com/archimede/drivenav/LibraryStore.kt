@@ -35,8 +35,11 @@ internal class LibraryStore(context: Context) {
  fun setVisualSpeedWarning(value:Boolean){prefs.edit().putBoolean("visualSpeedWarning",value).apply()}
  fun approximateSpeedWarning()=prefs.getBoolean("approximateSpeedWarning",false)
  fun setApproximateSpeedWarning(value:Boolean){prefs.edit().putBoolean("approximateSpeedWarning",value).apply()}
- fun speedWarning()=prefs.getBoolean("speedWarning",false)
- fun setSpeedWarning(value:Boolean){prefs.edit().putBoolean("speedWarning",value).apply()}
+ fun speedAlertMode()=SpeedAlertPolicy.mode(prefs.getString("speedAlertMode",null),if(prefs.contains("speedWarning"))prefs.getBoolean("speedWarning",false)else null)
+ fun setSpeedAlertMode(value:SpeedAlertMode){prefs.edit().putString("speedAlertMode",value.name).apply()}
+ fun speedAlertVolume()=prefs.getFloat("speedAlertVolume",0.9f).takeIf{it.isFinite()}?.coerceIn(0f,1f)?:0.9f
+ fun setSpeedAlertVolume(value:Float){if(value.isFinite())prefs.edit().putFloat("speedAlertVolume",value.coerceIn(0f,1f)).apply()}
+ fun speedWarning()=speedAlertMode()!=SpeedAlertMode.OFF
  fun voiceEnabled()=prefs.getBoolean("voiceGuidance",true)
  fun setVoiceEnabled(value:Boolean){prefs.edit().putBoolean("voiceGuidance",value).apply()}
  fun voiceVolume()=prefs.getFloat("voiceVolume",0.85f).coerceIn(0f,1f)
