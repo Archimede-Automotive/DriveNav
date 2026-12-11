@@ -33,6 +33,8 @@ internal class ActiveJourneyController(
  fun start(){
   state.sharedRoadStats.value=com.archimede.roadshared.SharedRoadStats()
   monitor.claim(this,true)
+  state.rerouteTiming.value=null
+  state.routes.value.getOrNull(state.chosen.intValue)?.route?.let{choice->DriveRouter(app,store).warm(choice.reference?.prefs?:request.prefs,choice.origin=="distance")}
   if(reminderPending)scope.launch{
    try{repeat(20){
     if(voice.ready){voice.speak("Accendi i fari e allaccia le cinture.",request.volume);return@launch}
@@ -124,12 +126,17 @@ internal class ActiveJourneyController(
   if(!active||state.routeBusy.value||from.accuracy>25f)return
   lastReroute=SystemClock.elapsedRealtime()
   if(request.voiceEnabled&&state.routeError.value==null)voice.speak("Ricalcolo del percorso.",request.volume,true)
-  val prefs=if(!previous.paid&&previous.tagsComplete)request.prefs.copy(toll=true)else request.prefs
+  val requireFree=!previous.paid&&previous.tagsComplete
+  val prefs=if(requireFree)request.prefs.copy(toll=true)else request.prefs
+  val heading=FastReroutePolicy.heading(from).takeIf{rerouteFailures==0}
+  val detectionMs=if(deviation.first>0)((startNanos-deviation.first)/1_000_000L).coerceAtLeast(0L)else 0L
+  val gpsAgeMs=(startNanos-from.elapsedNanos)/1_000_000L
   val generation=++state.routeGeneration.intValue
   state.routeBusy.value=true;state.routeError.value=null
   state.routeJob.value=scope.launch{
    try{
-    val result=DriveRouter(app,store).calculate(request.tree,RoutePoint(from.lat,from.lon),RoutePoint(request.target.lat,request.target.lon),prefs,single=true,shortOnly=previous.origin=="distance")
+    val result=DriveRouter(app,store).calculate(request.tree,RoutePoint(from.lat,from.lon),RoutePoint(request.target.lat,request.target.lon),prefs,single=true,shortOnly=previous.origin=="distance",reference=previous.reference,heading=heading,requireFree=requireFree)
+    val validationStart=SystemClock.elapsedRealtime()
     if(active&&generation==state.routeGeneration.intValue){
      val choice=result.choices.firstOrNull();val next=choice?.route?.preview
      val now=SystemClock.elapsedRealtimeNanos()
@@ -146,7 +153,11 @@ internal class ActiveJourneyController(
      }
      val accepted=validated?.takeIf{RerouteAcceptance.fresh(it.elapsedNanos,monitor.reading.fix?.elapsedNanos,SystemClock.elapsedRealtimeNanos())}
      if(active&&generation==state.routeGeneration.intValue){
+      val metrics=RerouteTiming(detectionMs,gpsAgeMs,result.timing,SystemClock.elapsedRealtime()-validationStart,(SystemClock.elapsedRealtimeNanos()-startNanos)/1_000_000L,accepted!=null)
+      state.rerouteTiming.value=metrics
+      android.util.Log.d("DriveNavReroute",metrics.summary())
       if(choice!=null&&next!=null&&accepted!=null){
+       preview=next;tracker=candidateTracker;deviation=DeviationEvidence();arrival=ArrivalEvidence();guidance=VoiceGuidance();warning=SpeedWarning();exit=null;exitIndex=null
        state.trackedPreview=next;state.routeProgress.value=accepted;state.progressState.value=ProgressState.ON_ROUTE
        state.routes.value=listOf(choice);state.chosen.intValue=0;state.routePartial.value=result.partial;state.routeError.value=null
        rerouteFailures=0;retryDelay=5_000L

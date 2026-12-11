@@ -17,14 +17,15 @@ internal class RouteProgressTracker(private val route:RoutePreview){
  }
  fun limit(progress:RouteProgress?):RoadLimit?=progress?.let{route.roadLimits.getOrNull(it.segment)}
  fun clearDeviation(fix:GpsFix,previous:RouteProgress?):Boolean{
-  if(fix.accuracy>12f||GpsPolicy.kmh(fix)?.let{it>=70}!=true||MotionPolicy.measuredBearing(fix)==null||points.size<2)return false
+  val separation=FastReroutePolicy.clearSeparation(GpsPolicy.kmh(fix),fix.accuracy,MotionPolicy.measuredBearing(fix)!=null)?:return false
+  if(points.size<2)return false
   val low=(previous?.along?.minus(80)?:0.0).coerceAtLeast(0.0)
   val high=(previous?.along?.plus(1800)?:1800.0).coerceAtMost(geometry.length)
   val origin=RoutePoint(fix.lat,fix.lon)
   for(i in startSegment(low) until points.lastIndex){
    if(cumulative[i]>high)break
    val a=points[i];val z=points[i+1];val len=RouteGeometry.distance(a,z)
-   if(RouteGeometry.distance(origin,a)<=len+55&&distanceToSegment(origin,a,z)<=55)return false
+   if(RouteGeometry.distance(origin,a)<=len+separation&&distanceToSegment(origin,a,z)<=separation)return false
   }
   return true
  }

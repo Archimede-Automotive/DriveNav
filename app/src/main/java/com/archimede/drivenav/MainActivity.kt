@@ -51,7 +51,7 @@ class MainActivity:ComponentActivity(){
   pipAllowed=enabled&&supportsPip()
   if(!supportsPip())return
   runCatching{
-   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(4,3))
+   val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4))
    if(android.os.Build.VERSION.SDK_INT>=31)builder.setAutoEnterEnabled(pipAllowed)
    setPictureInPictureParams(builder.build())
   }
@@ -59,7 +59,7 @@ class MainActivity:ComponentActivity(){
  override fun onUserLeaveHint(){
   super.onUserLeaveHint()
   if(android.os.Build.VERSION.SDK_INT<31&&pipAllowed&&JourneyRegistry.state.routeFollowing.value&&!isInPictureInPictureMode){
-   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(4,3)).build())}
+   runCatching{enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4)).build())}
   }
  }
  override fun onPictureInPictureModeChanged(isInPictureInPictureMode:Boolean,newConfig:android.content.res.Configuration){
@@ -337,6 +337,7 @@ class MainActivity:ComponentActivity(){
       Text("Soglia di notifica: +3 km/h; non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
       ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Solo confronto offline. Attiva il test in DriveRoad e installa un archivio. I limiti visualizzati restano quelli attuali.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
       if(sharedRoadTest)Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
+      session.rerouteTiming.value?.let{Text("Ultimo ricalcolo · "+it.summary(),style=MaterialTheme.typography.bodySmall)}
       OutlinedButton(enabled=!routeFollowing&&!routeBusy,onClick={
        try{
         context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).setClassName("com.archimede.driveroad","com.archimede.driveroad.manager.ManagerActivity").addCategory(android.content.Intent.CATEGORY_LAUNCHER))

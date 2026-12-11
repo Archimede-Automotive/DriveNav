@@ -1,6 +1,6 @@
 package com.archimede.drivenav
 internal data class RoutePrefs(val toll:Boolean=false,val motorway:Boolean=false,val ferry:Boolean=false,val unpaved:Boolean=false)
-internal data class RouteCandidate(val preview:RoutePreview,val paid:Boolean,val tagsComplete:Boolean,val origin:String)
+internal data class RouteCandidate(val preview:RoutePreview,val paid:Boolean,val tagsComplete:Boolean,val origin:String,val reference:RawRouteReference?=null)
 internal data class RouteChoice(val label:String,val route:RouteCandidate)
 internal object RouteChoices {
  fun select(candidates:List<RouteCandidate>,partial:Boolean=false):List<RouteChoice>{
