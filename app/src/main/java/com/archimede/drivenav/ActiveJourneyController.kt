@@ -15,6 +15,7 @@ internal class ActiveJourneyController(
  private val monitor=NavigationGps.monitor(app)
  private val voice=OfflineVoice(app)
  private var sharedRoad:com.archimede.roadshared.SharedRoadProbe?=null
+ private val roadFixes=RoadFixWindow()
  private var closed=false
  private var active=true
  private var preview:RoutePreview?=null
@@ -66,6 +67,7 @@ internal class ActiveJourneyController(
   probe.offer(fix?.let{com.archimede.roadshared.SharedRoadFix(it.lat,it.lon,it.accuracy.toDouble(),it.elapsedNanos/1000000L,it.bearing?.toDouble()?.takeIf{v->it.bearingAccuracy?.let{a->a in 0f..30f}==true&&v.isFinite()},it.speed?.toDouble()?.takeIf{v->v.isFinite()&&v>=0})},legacy)
  }
  private suspend fun process(fix:GpsFix?){
+  roadFixes.offer(fix,SystemClock.elapsedRealtimeNanos())
   val route=selected()?:return
   val t=trackerFor(route)
   if(fix==null||fix.accuracy>35f){
@@ -142,14 +144,20 @@ internal class ActiveJourneyController(
      val now=SystemClock.elapsedRealtimeNanos()
      val recent=GpsPolicy.fresh(monitor.reading.fix,now)?.takeIf{now-it.elapsedNanos<=3_000_000_000L}
      val candidateTracker=if(next!=null)withContext(Dispatchers.Default){RouteProgressTracker(next)}else null
-     var validated=if(candidateTracker!=null&&recent!=null)withContext(Dispatchers.Default){candidateTracker.match(recent,null)}else null
+     suspend fun attach(fix:GpsFix,clock:Long):RouteProgress?{
+      val history=roadFixes.snapshot(fix,clock)
+      return withContext(Dispatchers.Default){
+       candidateTracker?.match(fix,null)?:next?.let{AdaptiveRoadMatching.recover(it,history,clock)}
+      }
+     }
+     var validated=if(candidateTracker!=null&&recent!=null)attach(recent,now)else null
      // If GPS advanced during validation, retry once using fresh evidence, never wider tolerances.
      val later=monitor.reading.fix
      val laterNow=SystemClock.elapsedRealtimeNanos()
      if(candidateTracker!=null&&later!=null&&later.elapsedNanos>(recent?.elapsedNanos?:0L)&&
       GpsPolicy.fresh(later,laterNow)!=null&&laterNow-later.elapsedNanos<=3_000_000_000L&&
       (validated?.let{later.elapsedNanos-it.elapsedNanos>1_500_000_000L}?:true)){
-      validated=withContext(Dispatchers.Default){candidateTracker.match(later,null)}
+      validated=attach(later,laterNow)
      }
      val accepted=validated?.takeIf{RerouteAcceptance.fresh(it.elapsedNanos,monitor.reading.fix?.elapsedNanos,SystemClock.elapsedRealtimeNanos())}
      if(active&&generation==state.routeGeneration.intValue){
@@ -181,7 +189,7 @@ internal class ActiveJourneyController(
  }
  private fun arrive(near:Boolean){
   if(!active)return
-  active=false;sharedRoad?.close();sharedRoad=null;monitor.release(this);state.endJourney()
+  active=false;roadFixes.clear();sharedRoad?.close();sharedRoad=null;monitor.release(this);state.endJourney()
   val title=if(near)"Sei arrivato!" else "Fine del percorso"
   val text=if(near)"Sei arrivato a destinazione." else "Sei arrivato al termine del percorso, vicino alla destinazione."
   state.arrivalNotice.value=ArrivalNotice(title,request.target.name,SystemClock.elapsedRealtime()+5000L)
@@ -192,5 +200,5 @@ internal class ActiveJourneyController(
   }
  }
  fun end(){if(closed)return;active=false;state.endJourney();state.arrivalNotice.value=null;finish()}
- fun close(){if(closed)return;closed=true;active=false;scope.cancel();sharedRoad?.close();sharedRoad=null;monitor.release(this);voice.close()}
+ fun close(){if(closed)return;closed=true;active=false;roadFixes.clear();scope.cancel();sharedRoad?.close();sharedRoad=null;monitor.release(this);voice.close()}
 }
