@@ -20,9 +20,10 @@ internal object SearchPolicy{
  fun normalize(q:String)=Normalizer.normalize(q.take(120),Normalizer.Form.NFKD).lowercase(Locale.ROOT).replace(Regex("\\p{M}+"),"").replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
  fun expression(q:String,prefix:Boolean=true)=normalize(q).split(" ").filter{it.isNotBlank()}.take(12).joinToString(" "){if(prefix&&!it.all{c->c.isDigit()})"\"$it*\"" else "\"$it\""}
  fun alternatives(q:String)=when(normalize(q)){
- "benzina","carburante","distributore"->listOf("fuel")
+ "benzina","carburante","distributore","distributori"->listOf("fuel")
  "parcheggi","parcheggio"->listOf("parking")
  "supermercato","supermercati"->listOf("supermarket")
+ "ristorante","ristoranti"->listOf("restaurant")
  "poste","posta","ufficio postale"->listOf("post office")
  else->emptyList()
  }
@@ -75,6 +76,24 @@ internal class NorthSearchIndex(context:Context,private val store:LibraryStore,p
    Files.move(temp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
    progress(1f)
   }finally{temp.delete()}
+ }
+ suspend fun searchAddress(address:ItalianAddressQuery,anchor:RoutePoint?):List<CityResult>{
+  if(!ready())return emptyList()
+  val exact=mutableListOf<CityResult>()
+  val streets=mutableListOf<CityResult>()
+  // Scoped queries first. The unscoped fallback is allowed only with a unique
+  // offline locality anchor and remains explicitly unverified when context is missing.
+  for(civic in listOf(true,false)){
+   val target=if(civic)exact else streets
+   for(term in address.expressions(civic)){
+    currentCoroutineContext().ensureActive()
+    if(term==address.expressions(civic).last()&&anchor==null)continue
+    val candidates=search(term,anchor,SearchFilter.ADDRESSES)
+    candidates.mapNotNullTo(target){address.qualify(it,anchor,civic)}
+   }
+   if(civic&&exact.any{!it.context.contains("Località da verificare")})return exact.distinctBy{it.id}.take(40)
+  }
+  return (exact+streets).distinctBy{it.id}.take(40)
  }
  suspend fun search(q:String,origin:RoutePoint?,filter:SearchFilter):List<CityResult>{
   if(!ready()||filter==SearchFilter.CITIES||SearchPolicy.normalize(q).length<2)return emptyList()

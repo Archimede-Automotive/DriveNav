@@ -1,0 +1,2 @@
+# Shared DriveRoad shadow candidate
+Explicit opt-in diagnostic only. No dashboard, voice, or legacy engine changes. Signed local Messenger, one producer, aggregate counts only, no coordinates retained or network. Requires enabled DriveRoad diagnostic service and activated archive. Physical signed interoperability, road replay, low-speed and parallel road QA pending. No APK publication or main merge.

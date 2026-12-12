@@ -1,8 +1,11 @@
 name: Android CI
 on:
   push:
-    branches: [main]
-    paths: ['app/**','*.gradle.kts','gradle.properties','.github/workflows/android.yml']
+    branches: [main, feature/offline-privacy-20261210, road-feedback-ci-20261210, release/0.3.16-road-feedback, fix/maps-share-resolution-20261210, fix/maps-poi-20261210, release/0.3.17-maps-poi, feature/shared-road-shadow-20261211, feature/fast-rerouting-20261211, feature/fast-rerouting-audio-20261211, release/0.3.18-integrated-road, feature/free-drive-alerts-20261211, release/0.3.19-free-drive, feature/toll-evidence-20261211, release/0.3.20-central-road, feature/viewport-points-20261211, feature/road-diagnostics-reroute-20261211]
+    paths: ['app/**','*.gradle.kts','gradle.properties','scripts/patch_brouter_objective.py','.github/workflows/android.yml']
+  pull_request:
+    branches: [main, 'feature/0.3.13-smart-navigation', 'feature/offline-privacy-20261210']
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       publish:
@@ -13,6 +16,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && ((github.event.pull_request.head.ref == 'road-feedback-ci-20261210' && github.event.pull_request.base.ref == 'feature/offline-privacy-20261210') || github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' || (github.event.pull_request.head.ref == 'feature/offline-privacy-20261210' && github.event.pull_request.base.ref == 'feature/0.3.13-smart-navigation')))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -21,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -49,18 +55,35 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/permissions.txt"
           cat "$RUNNER_TEMP/permissions.txt"
-          if grep -E 'uses-permission:.*(INTERNET|ACCESS_BACKGROUND_LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
-          for permission in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do grep -F "android.permission.$permission" "$RUNNER_TEMP/permissions.txt"; done
-          if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.ACCESS_(FINE|COARSE)_LOCATION"; then exit 1; fi
+          if grep -E 'uses-permission:.*(ACCESS_BACKGROUND_LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
+          for permission in INTERNET ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION; do grep -F "android.permission.$permission" "$RUNNER_TEMP/permissions.txt"; done
+          if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.(ACCESS_(FINE|COARSE)_LOCATION|FOREGROUND_SERVICE_LOCATION)"; then exit 1; fi
       - name: Check release version without overwriting
         id: release_check
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.16-road-feedback' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.16 road feedback test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.17-maps-poi' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.17 Maps POI test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.18-integrated-road' && github.event.before == '54e962f9e412e3c1c998a630dffbe98541d78449' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.18 integrated test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.19-free-drive' && github.event.before == '13d78adc2fad19573b4dc89f45525a88b2003ad7' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.19 free drive test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.20-central-road' && github.event.before == '52d6e5d7d07b533ec091e6c551b41d5bd9fa93eb' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.20 central road test') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/viewport-points-20261211' && github.event.before == '5f30d67f17e36f51ee1c68fe458c4555b52cbab1' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.21 viewport test'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" == "refs/heads/release/0.3.16-road-feedback" ]]; then
+            [[ "$version" == "0.3.16" ]]
+            [[ "$(git rev-parse HEAD^)" == "f40b67aabe7598c02191e1cd6a183f5e4b10ca74" ]] || [[ "$(git log -1 --format=%P)" == "f40b67aabe7598c02191e1cd6a183f5e4b10ca74" ]]
+          fi
+          if [[ "$GITHUB_REF" == "refs/heads/release/0.3.17-maps-poi" ]]; then
+            [[ "$version" == "0.3.17" ]]
+            [[ "$(git rev-parse HEAD^)" == "77bd2829ff494deb38844019a4c313abaf2cc7a0" ]]
+          fi
+          if [[ "$GITHUB_REF" == "refs/heads/release/0.3.18-integrated-road" ]]; then
+            [[ "$version" == "0.3.18" && "$(git rev-parse HEAD^)" == "54e962f9e412e3c1c998a630dffbe98541d78449" ]]
+          fi
+          if [[ "$GITHUB_REF" == "refs/heads/release/0.3.19-free-drive" ]]; then
+            [[ "$version" == "0.3.19" && "$(git rev-parse HEAD^)" == "13d78adc2fad19573b4dc89f45525a88b2003ad7" ]]
+          fi
+          if [[ "$GITHUB_REF" == "refs/heads/release/0.3.20-central-road" ]]; then [[ "$version" == "0.3.20" && "$(git rev-parse HEAD^)" == "52d6e5d7d07b533ec091e6c551b41d5bd9fa93eb" ]]; fi
+          if [[ "$GITHUB_REF" == "refs/heads/feature/viewport-points-20261211" ]]; then [[ "$version" == "0.3.21" && "$(git rev-parse HEAD^)" == "5f30d67f17e36f51ee1c68fe458c4555b52cbab1" ]]; fi
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
             echo "Existing version preserved; no publication."
@@ -68,7 +91,8 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Sign and verify permanent certificate
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && steps.release_check.outputs.exists == 'false'
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.16-road-feedback' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.16 road feedback test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.17-maps-poi' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.17 Maps POI test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.18-integrated-road' && github.event.before == '54e962f9e412e3c1c998a630dffbe98541d78449' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.18 integrated test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.19-free-drive' && github.event.before == '13d78adc2fad19573b4dc89f45525a88b2003ad7' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.19 free drive test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.20-central-road' && github.event.before == '52d6e5d7d07b533ec091e6c551b41d5bd9fa93eb' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.20 central road test') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/viewport-points-20261211' && github.event.before == '5f30d67f17e36f51ee1c68fe458c4555b52cbab1' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.21 viewport test')) && steps.release_check.outputs.exists == 'false'
         env:
           KEYSTORE_B64: ${{ secrets.DRIVENAV_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.DRIVENAV_STORE_PASSWORD }}
@@ -88,17 +112,47 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/drivenav.p12" --ks-key-alias drivenav --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "DriveNav-$version-test.apk" app/build/outputs/apk/debug/app-debug.apk
           "$tools/apksigner" verify --verbose --print-certs "DriveNav-$version-test.apk" | tee "$RUNNER_TEMP/cert.txt"
+          [[ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt")" == 1 ]]
           grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/cert.txt"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Publish test release
         id: publish_release
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && steps.release_check.outputs.exists == 'false'
+        if: >-
+          (((github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feature/0.3.13-smart-navigation' && github.event.pull_request.base.ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/offline-privacy-20261210' && github.event.before == '143e35de98900f4ed1dfd508050db2b32db61e2e' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.15 address search test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.16-road-feedback' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.16 road feedback test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.17-maps-poi' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.17 Maps POI test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.18-integrated-road' && github.event.before == '54e962f9e412e3c1c998a630dffbe98541d78449' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.18 integrated test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.19-free-drive' && github.event.before == '13d78adc2fad19573b4dc89f45525a88b2003ad7' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.19 free drive test') || (github.event_name == 'push' && github.ref == 'refs/heads/release/0.3.20-central-road' && github.event.before == '52d6e5d7d07b533ec091e6c551b41d5bd9fa93eb' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.20 central road test') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/viewport-points-20261211' && github.event.before == '5f30d67f17e36f51ee1c68fe458c4555b52cbab1' && github.event.head_commit.message == 'release: authorize signed DriveNav 0.3.21 viewport test')) && steps.release_check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 0; fi
-          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" --target "$GITHUB_SHA" --title "DriveNav $VERSION – Test" --notes "Signed Highway Guidance and Fast Re-routing test build. Existing maps and settings preserved. Road validation pending." --prerelease
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Release already exists; increment versionName and versionCode for a new APK"; exit 1; fi
+          sha=$(git rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            head_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/feature/0.3.13-smart-navigation" --jq .commit.sha)
+          else
+            branch="${GITHUB_REF#refs/heads/}"
+            head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)
+          fi
+          if [[ "$head_sha" != "$sha" ]]; then echo "::error::Target branch advanced; refusing stale release."; exit 1; fi
+          notes="Signed test candidate: copied Italian addresses, explicit indicative street fallback when civic is missing, Google Maps sharing and dynamic installed-version display. Existing maps preserved. Pegognaga audit found street records but no verified civic 12. Physical sharing and search retest pending."
+          if [[ "$VERSION" == "0.3.16" ]]; then
+            notes="Road feedback test: shorter bounded reroute retry cooldown, TTS completion handling and call-mode suppression, revised Italian, 4:3 PiP, remaining-time bar and stronger speed advisory colors. Existing maps and arrival logic preserved. Actual road matching, background audio, ducking and PiP require physical validation. DriveRoad integration and reporting not yet active."
+          fi
+          if [[ "$VERSION" == "0.3.17" ]]; then
+            notes="Maps sharing test: additional Google redirects, explicit coordinate extraction, specific errors and consent, POI identifiers and optional user-requested Google place page. Requires matching place identity and explicit pin coordinates; no viewport fallback. Offline route calculation and existing maps preserved. Synthetic tests passed; actual address and business sharing must be tested on-device. DriveRoad integration remains pending."
+          fi
+          if [[ "$VERSION" == "0.3.18" ]]; then
+            notes="Signed integrated test: portrait 3:4 PiP, adaptive route attachment, bounded fast rerouting and diagnostics, route deduplication and arrival comparisons, optional signed DriveWave ducking and opt-in DriveRoad shadow comparison. Existing offline routing and maps preserved. Toll amounts unavailable; full network matching and physical road/audio/PiP validation pending."
+          fi
+          if [[ "$VERSION" == "0.3.19" ]]; then
+            notes="Signed free-drive test: selectable stronger double beep, Italian voice or both, independent warning volume and preview. Foreground limits without itinerary require opted-in signed DriveRoad and an active road archive. Nearby indicative camera points and ordinary signal icons require DriveRoad 0.1.3 and imported archives. No enforcement audio, live signal state, Tutor average-speed tracking or actual toll prices. Physical road, signed interoperability and audio tests pending."
+          fi
+          if [[ "$VERSION" == "0.3.20" ]]; then
+            notes="Signed coordinated test with DriveRoad 0.1.4 and DriveHome 0.5.27. Central speed limits during navigation and free driving, same active-journey source for display and speed warnings. Explicit RD5 legacy switch, maps retained. Toll evidence distinguishes paid road from isolated ambiguous booth. Published RD5 representative replay completed for Mirandola and Padova; exact reported route not reproduced. Actual toll prices remain unavailable. QS8 interoperability, audio and road validation pending."
+          fi
+          if [[ "$VERSION" == "0.3.21" ]]; then
+            notes="Signed viewport test requiring DriveRoad 0.1.5. Independent GPS-free visible-map points, separate camera and signal toggles, bounded results. Existing maps preserved. Dense coverage pagination, toll prices and physical QS8 validation pending. Cartographic only, no enforcement audio."
+          fi
+          sha256sum "DriveNav-$VERSION-test.apk" > "DriveNav-$VERSION-test.apk.sha256"
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" "DriveNav-$VERSION-test.apk.sha256" --target "$sha" --title "DriveNav $VERSION – Test" --notes "$notes" --prerelease
       - name: Mirror verified latest APK to private Google Drive
         if: steps.publish_release.outcome == 'success'
         env:

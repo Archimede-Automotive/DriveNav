@@ -47,7 +47,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},onGestureEnd:()->Unit={},onMapTap:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={},progress:RouteProgress?=null,showZoomButtons:Boolean=false,maneuver:ManeuverAhead?=null,overview:Boolean=false,progressState:ProgressState=ProgressState.WAITING,roadLimit:RoadLimit?=null,onHighwayExit:(HighwayExit?)->Unit={}) {
+@Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},onGestureEnd:()->Unit={},onMapTap:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={},progress:RouteProgress?=null,showZoomButtons:Boolean=false,maneuver:ManeuverAhead?=null,overview:Boolean=false,progressState:ProgressState=ProgressState.WAITING,roadLimit:RoadLimit?=null,onHighwayExit:(HighwayExit?)->Unit={},miniMode:Boolean=false,speedAdvisory:SpeedAdvisory=SpeedAdvisory.NONE,cameraPoints:List<CameraCandidate> = emptyList(),onViewport:(MapViewport?)->Unit={}) {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var attempt by remember(tree){mutableIntStateOf(0)}
@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
  Column(modifier){
  if(failure!=null)Text(failure.code,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(16.dp))
  else if(h==null)CircularProgressIndicator()
- else key(h){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,onGestureEnd,onMapTap,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective,progress,showZoomButtons,maneuver,overview,progressState,roadLimit,onHighwayExit){nativeFailed=true}}
+ else key(h){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,onGestureEnd,onMapTap,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective,progress,showZoomButtons,maneuver,overview,progressState,roadLimit,onHighwayExit,miniMode,speedAdvisory,cameraPoints,onViewport){nativeFailed=true}}
  if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
   Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
   Button(enabled=!copying,onClick={
@@ -93,10 +93,14 @@ import kotlinx.coroutines.launch
  copyMessage?.let{Text(it)}
  }
 }
-@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,onGestureEnd:()->Unit,onMapTap:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,progress:RouteProgress?,showZoomButtons:Boolean,maneuver:ManeuverAhead?,overview:Boolean,progressState:ProgressState,roadLimit:RoadLimit?,onHighwayExit:(HighwayExit?)->Unit,onFailure:()->Unit){
+@Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,onGestureEnd:()->Unit,onMapTap:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,progress:RouteProgress?,showZoomButtons:Boolean,maneuver:ManeuverAhead?,overview:Boolean,progressState:ProgressState,roadLimit:RoadLimit?,onHighwayExit:(HighwayExit?)->Unit,miniMode:Boolean,speedAdvisory:SpeedAdvisory,cameraPoints:List<CameraCandidate>,onViewport:(MapViewport?)->Unit,onFailure:()->Unit){
  val context=LocalContext.current
  val lifecycle=LocalLifecycleOwner.current.lifecycle
+ val miniActive by rememberUpdatedState(miniMode)
+ var syncMapLifecycle by remember{mutableStateOf<(() -> Unit)?>(null)}
+ fun mapVisible()=lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)||(miniActive&&lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
  val cameraCallback by rememberUpdatedState(onCamera)
+  val viewportCallback by rememberUpdatedState(onViewport)
  val gestureCallback by rememberUpdatedState(onGesture)
  val gestureEndCallback by rememberUpdatedState(onGestureEnd)
  val tapCallback by rememberUpdatedState(onMapTap)
@@ -146,13 +150,11 @@ import kotlinx.coroutines.launch
   fun resume(){start();if(!resumed){MapLibre.setConnected(false);view.onResume();resumed=true}}
   fun pause(){if(resumed){view.onPause();resumed=false}}
   fun stop(){pause();if(started){view.onStop();started=false}}
-  val observer=LifecycleEventObserver{_,event->when(event){
-   Lifecycle.Event.ON_START->start();Lifecycle.Event.ON_RESUME->resume()
-   Lifecycle.Event.ON_PAUSE->pause();Lifecycle.Event.ON_STOP->stop();else->Unit
-  }}
-  lifecycle.addObserver(observer)
-  if(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))start()
-  if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))resume()
+  fun sync(){
+   if(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)){start();if(mapVisible())resume()else pause()}else stop()
+  }
+  val observer=LifecycleEventObserver{_,_->sync()}
+  lifecycle.addObserver(observer);sync();syncMapLifecycle={sync()}
   view.addOnDidFailLoadingMapListener{if(!disposed){failed=true;onFailure()}}
   view.getMapAsync{m->if(!disposed){
    map=m
@@ -166,8 +168,9 @@ import kotlinx.coroutines.launch
    m.addOnCameraIdleListener{if(userGesture){userGesture=false;gestureEndCallback()};if(!animating){bearing=m.cameraPosition.bearing.toFloat();cameraCallback(m.cameraPosition)}}
    m.addOnCameraMoveStartedListener{reason->if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE){userGesture=true;gestureCallback()}}
   }}
-  onDispose{disposed=true;lifecycle.removeObserver(observer);stop();view.onDestroy()}
+  onDispose{disposed=true;syncMapLifecycle=null;lifecycle.removeObserver(observer);stop();view.onDestroy()}
  }
+ LaunchedEffect(miniMode){syncMapLifecycle?.invoke()}
  DisposableEffect(map,dark){
   val m=map
   var obsolete=false
@@ -180,6 +183,7 @@ import kotlinx.coroutines.launch
      PropertyFactory.iconAllowOverlap(true),PropertyFactory.iconIgnorePlacement(true),
      PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
      PropertyFactory.iconRotate(Expression.get("bearing"))))
+    s.addImage("drivenav-traffic-signal",trafficSignalBitmap())
     s.addImage("drivenav-destination-pin",destinationBitmap())
     s.addSource(GeoJsonSource("route-destination","{\"type\":\"FeatureCollection\",\"features\":[]}"))
     s.addLayer(SymbolLayer("route-destination-marker","route-destination").withProperties(
@@ -189,6 +193,15 @@ import kotlinx.coroutines.launch
    }}
   }
   onDispose{obsolete=true}
+ }
+ LaunchedEffect(style,cameraPoints,miniMode){
+  val features=JSONArray()
+  if(!miniMode)cameraPoints.forEach{p->
+   features.put(JSONObject().put("type","Feature")
+    .put("properties",JSONObject().put("label",p.kind.label).put("signal",p.kind==CameraCandidateKind.SIGNAL))
+    .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(p.lon).put(p.lat))))
+  }
+  style?.getSourceAs<GeoJsonSource>("camera-candidates")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",features).toString())
  }
  LaunchedEffect(style,routes,chosenRoute,routeFollowing){
   fun geo(list:List<Pair<Int,RoutePreview>>):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
@@ -261,7 +274,7 @@ import kotlinx.coroutines.launch
  }
  // Port of the archived DriveHome LocalMap motion implementation.
  // No extrapolation: interpolate only between actual received GNSS fixes.
- LaunchedEffect(style,map,ready,gps.fix,progress,progressState,visualRoute,following,recenter,headingUp,autoZoom,perspective,manualZoom,routeFollowing,viewportHeight,overview){
+ LaunchedEffect(style,map,ready,gps.fix,progress,progressState,visualRoute,following,recenter,headingUp,autoZoom,perspective,manualZoom,routeFollowing,viewportHeight,overview,miniMode){
   val s=style ?: return@LaunchedEffect
   val m=map ?: return@LaunchedEffect
   if(!ready)return@LaunchedEffect
@@ -278,7 +291,7 @@ import kotlinx.coroutines.launch
    rendered=null;lastFix=null;renderedBearing=null;lastRecenter=-1;lastFollow=false
    wasMatched=false;drawRemaining(s,visualAlong);render(null,null);return@LaunchedEffect
   }
-  if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return@LaunchedEffect
+  if(!mapVisible())return@LaunchedEffect
   if(routeFollowing&&progressState==ProgressState.ON_ROUTE&&progress?.elapsedNanos!=fix.elapsedNanos)return@LaunchedEffect
   val accepted=progress?.takeIf{routeFollowing&&progressState==ProgressState.ON_ROUTE&&it.elapsedNanos==fix.elapsedNanos}
   val targetAlong=accepted?.along
@@ -333,7 +346,7 @@ import kotlinx.coroutines.launch
     val begun=withFrameNanos{it};var lastFrame=begun
     while(true){
      val now=withFrameNanos{it}
-     if(!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))break
+     if(!mapVisible())break
      val fraction=((now-begun)/1_000_000.0/duration).coerceIn(0.0,1.0)
      if(fraction>=1.0||now-lastFrame>=33_000_000L){frame(fraction);lastFrame=now}
      if(fraction>=1.0)break
@@ -353,21 +366,21 @@ import kotlinx.coroutines.launch
  Column(modifier){
   Box(Modifier.fillMaxWidth().weight(1f)){
    AndroidView(factory={view},modifier=Modifier.fillMaxSize().onSizeChanged{viewportHeight=it.height;viewportWidth=it.width})
-   if(!overview)Column(Modifier.align(Alignment.TopStart).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+   if(!miniMode&&!overview)Column(Modifier.align(Alignment.TopStart).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
     FilledTonalIconButton(onClick=onHeading,enabled=ready,modifier=Modifier.size(56.dp)){
      Icon(painterResource(R.drawable.ic_nav_compass),contentDescription=if(headingUp)"Orienta a nord" else "Orienta nel senso di marcia",modifier=Modifier.size(28.dp).rotate(-bearing))
     }
     FilledTonalButton(onClick=onPerspective,enabled=ready,modifier=Modifier.size(56.dp),contentPadding=PaddingValues(0.dp)){Text(if(perspective)"3D" else "2D")}
    }
-   if(!routeFollowing)FilledTonalIconButton(onClick={manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(following&&gps.fix!=null)Color(0xFF1968BE) else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(following&&gps.fix!=null)Color.White else MaterialTheme.colorScheme.onSurfaceVariant)){
+   if(!miniMode&&!routeFollowing)FilledTonalIconButton(onClick={manualZoom=false;onLocate()},modifier=Modifier.align(Alignment.BottomEnd).padding(12.dp).size(56.dp),colors=IconButtonDefaults.filledTonalIconButtonColors(containerColor=if(following&&gps.fix!=null)Color(0xFF1968BE) else MaterialTheme.colorScheme.surfaceVariant,contentColor=if(following&&gps.fix!=null)Color.White else MaterialTheme.colorScheme.onSurfaceVariant)){
     Icon(painterResource(R.drawable.ic_nav_locate),contentDescription=if(routeFollowing)"Ricentra" else "Localizzami",modifier=Modifier.size(28.dp))
    }
-   Column(Modifier.align(Alignment.BottomStart).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+   if(!miniMode)Column(Modifier.align(Alignment.BottomStart).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
     if(gps.status!="GPS attivo" && gps.status!="GPS disattivato")Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface){Text(gps.status,modifier=Modifier.padding(6.dp),style=MaterialTheme.typography.labelMedium)}
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
-     Surface(shape=CircleShape,color=MaterialTheme.colorScheme.surface,tonalElevation=4.dp,modifier=Modifier.size(84.dp)){
+     Surface(shape=CircleShape,color=when(speedAdvisory){SpeedAdvisory.MAP_LIMIT->Color(0xFF761B27);SpeedAdvisory.INDICATIVE->Color(0xFF63420D);else->MaterialTheme.colorScheme.surface},border=when(speedAdvisory){SpeedAdvisory.MAP_LIMIT->BorderStroke(2.dp,Color(0xFFFF4959));SpeedAdvisory.INDICATIVE->BorderStroke(2.dp,Color(0xFFFFBD55));else->null},contentColor=if(speedAdvisory==SpeedAdvisory.NONE)MaterialTheme.colorScheme.onSurface else Color.White,tonalElevation=4.dp,modifier=Modifier.size(84.dp)){
       Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-       Text(gps.kmh?.toString()?:"—",style=MaterialTheme.typography.headlineMedium,color=if(roadLimit!=null&&!roadLimit.approximate&&(gps.kmh?:0)>roadLimit.kmh)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+       Text(gps.kmh?.toString()?:"—",style=MaterialTheme.typography.headlineMedium,color=if(speedAdvisory==SpeedAdvisory.NONE)MaterialTheme.colorScheme.onSurface else Color.White)
        Text("km/h",style=MaterialTheme.typography.labelMedium)
       }
      }
@@ -378,7 +391,10 @@ import kotlinx.coroutines.launch
      }
     }
    }
-   if(showZoomButtons)Column(Modifier.align(Alignment.TopEnd).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+   if(!miniMode&&cameraPoints.isNotEmpty())Surface(Modifier.align(Alignment.TopCenter).padding(top=8.dp,start=72.dp,end=72.dp),shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface.copy(alpha=0.92f)){
+    Text("Punti indicativi · © OpenStreetMap / SpeedCams.world · ODbL",modifier=Modifier.padding(6.dp),style=MaterialTheme.typography.labelSmall,maxLines=2)
+   }
+   if(!miniMode&&showZoomButtons)Column(Modifier.align(Alignment.TopEnd).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
     Button(onClick={if(!overview)manualZoom=true;onGesture();onGestureEnd();map?.let{it.animateCamera(CameraUpdateFactory.zoomIn())}},enabled=ready,modifier=Modifier.size(56.dp).semantics{contentDescription="Ingrandisci mappa"},contentPadding=PaddingValues(0.dp)){Text("+",style=MaterialTheme.typography.headlineSmall)}
     Button(onClick={if(!overview)manualZoom=true;onGesture();onGestureEnd();map?.let{it.animateCamera(CameraUpdateFactory.zoomOut())}},enabled=ready,modifier=Modifier.size(56.dp).semantics{contentDescription="Riduci mappa"},contentPadding=PaddingValues(0.dp)){Text("−",style=MaterialTheme.typography.headlineSmall)}
    }
@@ -391,3 +407,18 @@ import kotlinx.coroutines.launch
 private fun routeLineGeoJson(points:List<RoutePoint>,index:Int):String=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply{
  if(points.size>=2)put(JSONObject().put("type","Feature").put("properties",JSONObject().put("routeColor",routeColor(index))).put("geometry",JSONObject().put("type","LineString").put("coordinates",JSONArray().apply{points.forEach{put(JSONArray().put(it.lon).put(it.lat))}})))
 }).toString()
+
+/** Static three-lens icon. Equal illumination does not indicate current signal state. */
+private fun trafficSignalBitmap():android.graphics.Bitmap{
+ val bmp=android.graphics.Bitmap.createBitmap(32,48,android.graphics.Bitmap.Config.ARGB_8888)
+ val canvas=android.graphics.Canvas(bmp)
+ val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+ paint.color=android.graphics.Color.WHITE
+ canvas.drawRoundRect(3f,1f,29f,47f,8f,8f,paint)
+ paint.color=android.graphics.Color.rgb(24,30,39)
+ canvas.drawRoundRect(5f,3f,27f,45f,6f,6f,paint)
+ listOf(11f to android.graphics.Color.rgb(235,90,90),24f to android.graphics.Color.rgb(250,193,70),37f to android.graphics.Color.rgb(88,189,129)).forEach{(y,color)->
+  paint.color=color;canvas.drawCircle(16f,y,4.5f,paint)
+ }
+ return bmp
+}

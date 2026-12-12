@@ -19,7 +19,7 @@ class SmoothGuidanceTest{
  @Test fun noInventedExit(){
   val h=RouteManeuver(1,2,ManeuverKind.ROUNDABOUT)
   assertEquals("Segui la rotatoria",VoiceGuidance.phrase(h))
-  assertTrue(VoiceGuidance.phrase(h.copy(exit=3)).contains("3"))
+  assertEquals("Alla rotatoria, prendi la terza uscita",VoiceGuidance.phrase(h.copy(exit=3)))
   assertNotNull(ManeuverPolicy.next(listOf(h),doubleArrayOf(0.0,20.0,50.0),10.0))
  }
 }

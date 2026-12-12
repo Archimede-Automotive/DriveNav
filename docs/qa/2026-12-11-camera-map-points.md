@@ -1,0 +1,2 @@
+# Candidate camera map points
+Foreground map with or without itinerary, only authenticated DriveRoad opt-in endpoint. Requires imported pinned archive and future DriveRoad build. Max 64 points within 600m, expiry, no route or history sent. Amber question-mark labels identify fixed, average and red-light camera candidates; attribution displayed. Unknown date/direction means no acoustic warning, verified enforcement, average-speed zone or signal state. Existing speed warnings unchanged. Physical signed interoperability and visual testing pending; no release authorization.

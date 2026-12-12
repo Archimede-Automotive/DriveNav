@@ -14,7 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import java.util.Locale
-import java.time.LocalTime
+import java.time.ZonedDateTime
+import kotlinx.coroutines.delay
 import java.time.format.DateTimeFormatter
 
 internal fun duration(seconds:Int):String{
@@ -33,6 +34,11 @@ internal fun distance(metres:Int)=if(metres<1000)"$metres m" else String.format(
 }
 internal fun routeColor(index:Int):String=when(index){0->"#4B9DFF";1->"#F06470";else->"#E6B650"}
 @Composable internal fun RouteChoicePanel(choices:List<RouteChoice>,chosen:Int,onChoose:(Int)->Unit,onStart:()->Unit,onFilters:()->Unit,onClose:()->Unit,partial:Boolean,calculating:Boolean,modifier:Modifier=Modifier){
+ var now by remember{mutableStateOf(ZonedDateTime.now())}
+ LaunchedEffect(Unit){while(true){now=ZonedDateTime.now();delay(15_000L)}}
+ val fastest=choices.minOfOrNull{it.route.preview.seconds}
+ val shortest=choices.minOfOrNull{it.route.preview.metres}
+ val clock=remember{DateTimeFormatter.ofPattern("HH:mm",Locale.ITALY)}
  Column(modifier.padding(horizontal=12.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){Text("Scegli itinerario",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f));TextButton(onClick=onFilters){Text("Filtri")};TextButton(onClick=onClose){Text("Chiudi")}}
   Column(Modifier.weight(1f,false).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -45,7 +51,20 @@ internal fun routeColor(index:Int):String=when(index){0->"#4B9DFF";1->"#F06470";
       Column(Modifier.weight(1f)){
        Text(item.label,style=MaterialTheme.typography.labelLarge)
        Text(duration(p.seconds)+" · "+distance(p.metres),style=MaterialTheme.typography.titleMedium)
-       Text(RouteChoices.tollLabel(item.route),style=MaterialTheme.typography.bodySmall)
+       if(!partial&&!calculating&&item.label=="Ottimale")Text("Il più breve e il più veloce",style=MaterialTheme.typography.bodySmall)
+       Text("Arrivo "+now.plusSeconds(p.seconds.toLong()).format(clock)+
+        if(now.plusSeconds(p.seconds.toLong()).toLocalDate()!=now.toLocalDate())" ("+now.plusSeconds(p.seconds.toLong()).format(DateTimeFormatter.ofPattern("dd/MM"))+")" else "",
+        style=MaterialTheme.typography.bodySmall)
+       Text(RouteChoices.tollLabel(item.route),style=MaterialTheme.typography.bodySmall,
+        color=if(item.route.paid)Color(0xFFE6B650) else MaterialTheme.colorScheme.onSurfaceVariant)
+       if(!partial&&!calculating){
+        val extraSeconds=fastest?.let{p.seconds-it}?:0
+        val extraMetres=shortest?.let{p.metres-it}?:0
+        val differences=listOfNotNull(
+         if(extraSeconds>0)"+"+duration(extraSeconds)+" rispetto al veloce" else null,
+         if(extraMetres>0)"+"+distance(extraMetres)+" rispetto al breve" else null)
+        if(differences.isNotEmpty())Text(differences.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
+       }
       }
       RadioButton(selected=i==chosen,onClick=null,colors=RadioButtonDefaults.colors(selectedColor=accent))
      }

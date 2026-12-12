@@ -29,12 +29,31 @@ internal class LibraryStore(context: Context) {
  }
  fun routePrefs()=RoutePrefs(prefs.getBoolean("avoidToll",false),prefs.getBoolean("avoidMotorway",false),prefs.getBoolean("avoidFerry",false),prefs.getBoolean("avoidUnpaved",false))
  fun setRoutePrefs(p:RoutePrefs){prefs.edit().putBoolean("avoidToll",p.toll).putBoolean("avoidMotorway",p.motorway).putBoolean("avoidFerry",p.ferry).putBoolean("avoidUnpaved",p.unpaved).apply()}
- fun speedWarning()=prefs.getBoolean("speedWarning",false)
- fun setSpeedWarning(value:Boolean){prefs.edit().putBoolean("speedWarning",value).apply()}
+ fun signalMapPoints()=prefs.getBoolean("signalMapPoints",true)
+ fun setSignalMapPoints(value:Boolean){prefs.edit().putBoolean("signalMapPoints",value).apply()}
+ fun cameraMapPoints()=prefs.getBoolean("cameraMapPoints",true)
+ fun setCameraMapPoints(value:Boolean){prefs.edit().putBoolean("cameraMapPoints",value).apply()}
+ fun freeDriveLimits()=prefs.getBoolean("freeDriveLimits",true)
+ fun setFreeDriveLimits(value:Boolean){prefs.edit().putBoolean("freeDriveLimits",value).apply()}
+ fun centralRoadLimits()=prefs.getBoolean("centralRoadLimits",true)
+ fun setCentralRoadLimits(value:Boolean){prefs.edit().putBoolean("centralRoadLimits",value).apply()}
+ fun sharedRoadTest()=prefs.getBoolean("sharedRoadTest",false)
+ fun setSharedRoadTest(value:Boolean){prefs.edit().putBoolean("sharedRoadTest",value).apply()}
+ fun visualSpeedWarning()=prefs.getBoolean("visualSpeedWarning",true)
+ fun setVisualSpeedWarning(value:Boolean){prefs.edit().putBoolean("visualSpeedWarning",value).apply()}
+ fun approximateSpeedWarning()=prefs.getBoolean("approximateSpeedWarning",false)
+ fun setApproximateSpeedWarning(value:Boolean){prefs.edit().putBoolean("approximateSpeedWarning",value).apply()}
+ fun speedAlertMode()=SpeedAlertPolicy.mode(prefs.getString("speedAlertMode",null),if(prefs.contains("speedWarning"))prefs.getBoolean("speedWarning",false)else null)
+ fun setSpeedAlertMode(value:SpeedAlertMode){prefs.edit().putString("speedAlertMode",value.name).apply()}
+ fun speedAlertVolume()=prefs.getFloat("speedAlertVolume",0.9f).takeIf{it.isFinite()}?.coerceIn(0f,1f)?:0.9f
+ fun setSpeedAlertVolume(value:Float){if(value.isFinite())prefs.edit().putFloat("speedAlertVolume",value.coerceIn(0f,1f)).apply()}
+ fun speedWarning()=speedAlertMode()!=SpeedAlertMode.OFF
  fun voiceEnabled()=prefs.getBoolean("voiceGuidance",true)
  fun setVoiceEnabled(value:Boolean){prefs.edit().putBoolean("voiceGuidance",value).apply()}
  fun voiceVolume()=prefs.getFloat("voiceVolume",0.85f).coerceIn(0f,1f)
  fun setVoiceVolume(value:Float){prefs.edit().putFloat("voiceVolume",value.coerceIn(0f,1f)).apply()}
+ fun miniCockpit()=prefs.getBoolean("miniCockpit",true)
+ fun setMiniCockpit(value:Boolean){prefs.edit().putBoolean("miniCockpit",value).apply()}
  fun reminder()=prefs.getBoolean("departureReminder",true)
  fun setReminder(value:Boolean){prefs.edit().putBoolean("departureReminder",value).apply()}
  fun gpsEnabled(default:Boolean)=prefs.getBoolean("gpsEnabled",default)
