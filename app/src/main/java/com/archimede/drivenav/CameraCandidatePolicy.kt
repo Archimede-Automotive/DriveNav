@@ -18,6 +18,8 @@ internal data class MapViewport(val south:Double,val west:Double,val north:Doubl
  }
 }
 internal object CameraCandidatePolicy{
+ fun visible(points:List<CameraCandidate>,cameras:Boolean,signals:Boolean):List<CameraCandidate> =
+  points.filter{if(it.kind==CameraCandidateKind.SIGNAL)signals else cameras}
  fun decode(ids:LongArray?,lats:DoubleArray?,lons:DoubleArray?,types:Array<String>?,maxPoints:Int=128):List<CameraCandidate>{
   if(ids==null||lats==null||lons==null||types==null||ids.size>maxPoints.coerceIn(1,512)||lats.size!=ids.size||lons.size!=ids.size||types.size!=ids.size||ids.distinct().size!=ids.size)return emptyList()
   val out=ArrayList<CameraCandidate>()

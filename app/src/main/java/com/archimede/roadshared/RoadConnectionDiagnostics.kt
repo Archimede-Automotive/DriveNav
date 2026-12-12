@@ -35,7 +35,7 @@ internal object RoadConnectionDiagnostics {
    val d=m.data
    val valid=m.sendingUid==uid&&m.what==100&&m.arg1==1&&
     (if(op==6)m.arg2==op&&d.getInt("requestId",-1)==1 else m.arg2==1)
-   if(valid){if(d.getBoolean("ok"))done.complete(Reply("Connesso · protocollo 1",d))else done.complete(Reply("Servizio raggiunto · diagnostica non supportata"))}
+   if(valid){if(d.getBoolean("ok"))done.complete(Reply("Connesso · protocollo 1",d))else done.complete(Reply("Servizio raggiunto · richiesta rifiutata o dati non disponibili"))}
    true
   })
   val connection=object:ServiceConnection{
@@ -60,14 +60,21 @@ internal object RoadConnectionDiagnostics {
    val regions=d.getStringArray("activeRegions")?.take(5)?.filter{it in setOf("nord-ovest","nord-est","centro","sud","isole")}.orEmpty()
    out.add("Archivi selezionati: "+(regions.joinToString(", ").ifEmpty{"nessuno"}))
    out.add("Motore: "+if(d.getBoolean("runtimeOpen"))"aperto" else "non in uso")
+   if(d.containsKey("producerActive"))out.add("Produttore GPS: "+if(d.getBoolean("producerActive"))"attivo" else "non attivo")
    out.add("Ultimo esito: "+(d.getString("matchStage")?.take(40)?:"non disponibile"))
   }
   if(points){
    val p=query(context,"CameraCandidateService",4)
    out.add("Punti mappa: "+p.text)
    p.data?.let{d->
-    out.add("Autovelox: "+d.getInt("cameraCount").coerceAtLeast(0))
-    out.add("Semafori: "+d.getInt("signalCount").coerceAtLeast(0))
+    fun archive(label:String,present:String,count:String):String=when{
+     !d.containsKey(present)||!d.containsKey(count)->"$label: stato non disponibile"
+     !d.getBoolean(present)->"$label: archivio assente"
+     d.getInt(count)<0->"$label: conteggio non valido"
+     else->"$label: archivio presente · "+d.getInt(count)
+    }
+    out.add(archive("Autovelox","cameraArchivePresent","cameraCount"))
+    out.add(archive("Semafori","signalArchivePresent","signalCount"))
    }
   }
   return out

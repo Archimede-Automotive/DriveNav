@@ -161,7 +161,7 @@ class MainActivity:ComponentActivity(){
  val gps=rememberGps(gpsEnabled&&!routeFollowing,gpsPermission)
  var viewport by remember{mutableStateOf<MapViewport?>(null)}
   val cameraPoints=rememberCameraCandidates(viewport,(cameraMapPoints||signalMapPoints)&&screen=="map"&&!searchOpen&&!inPip)
-  .filter{if(it.kind==CameraCandidateKind.SIGNAL)signalMapPoints else cameraMapPoints}
+  .let{CameraCandidatePolicy.visible(it,cameraMapPoints,signalMapPoints)}
  val activePreview=if(routeFollowing)routes.getOrNull(chosen)?.route?.preview else null
  var routeProgress by session.routeProgress
  var progressState by session.progressState
@@ -363,7 +363,7 @@ class MainActivity:ComponentActivity(){
        ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Statistiche di confronto con RD5. Non cambia la fonte operativa selezionata.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
       if(sharedRoadTest){
        Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
-       session.sharedRoadStats.value.reasonSummary().takeIf{it.isNotEmpty()}?.let{Text("Motivi delle risposte senza limite · "+it,style=MaterialTheme.typography.bodySmall)}
+       session.sharedRoadStats.value.reasonSummary().takeIf{it.isNotEmpty()}?.let{Text("Motivi delle risposte senza limite e GPS scartati · "+it,style=MaterialTheme.typography.bodySmall)}
       }
       OutlinedButton(enabled=!roadDiagnosticBusy&&!routeBusy,onClick={scope.launch{
        roadDiagnosticBusy=true

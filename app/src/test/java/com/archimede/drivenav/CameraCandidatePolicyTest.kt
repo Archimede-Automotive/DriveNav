@@ -14,6 +14,19 @@ class CameraCandidatePolicyTest{
   assertTrue(CameraCandidatePolicy.decode(longArrayOf(10),doubleArrayOf(44.0),doubleArrayOf(11.0),arrayOf("signal")).isEmpty())
   assertTrue(CameraCandidatePolicy.decode(longArrayOf(-10),doubleArrayOf(44.0),doubleArrayOf(11.0),arrayOf("fixed")).isEmpty())
  }
+ @Test fun road016MixedViewportResponseAndIndependentLayers(){
+  val points=CameraCandidatePolicy.decode(longArrayOf(1,2,3,-1),doubleArrayOf(44.0,44.0,44.0,44.0),doubleArrayOf(11.0,11.0,11.0,11.01),arrayOf("fixed","average","red_light","signal"),512)
+  assertEquals(4,points.size)
+  assertEquals(listOf(1L,2L,3L),CameraCandidatePolicy.visible(points,true,false).map{it.id})
+  assertEquals(listOf(-1L),CameraCandidatePolicy.visible(points,false,true).map{it.id})
+  assertEquals(points,CameraCandidatePolicy.visible(points,true,true))
+  assertTrue(CameraCandidatePolicy.visible(points,false,false).isEmpty())
+  val ids=LongArray(512){if(it<256)(it+1).toLong() else -(it-255).toLong()}
+  val lat=DoubleArray(512){44.0};val lon=DoubleArray(512){11.0}
+  val types=Array(512){if(it<256)"fixed" else "signal"}
+  assertEquals(512,CameraCandidatePolicy.decode(ids,lat,lon,types,512).size)
+  assertTrue(CameraCandidatePolicy.decode(ids,lat,lon.copyOf(511),types,512).isEmpty())
+ }
  @Test fun expiryAndJump(){
   val f=GpsFix(44.0,11.0,5f,10f,0.5f,10_000_000_000L)
   assertTrue(CameraCandidatePolicy.retain(f,f,10_100_000_000L))
