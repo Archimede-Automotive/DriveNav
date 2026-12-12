@@ -19,5 +19,9 @@ class SharedRoadPolicyTest{
   assertEquals(2,stats.reasons["AMBIGUOUS"])
   assertEquals(1,stats.reasons["OTHER"])
   assertFalse(stats.reasonSummary().contains("untrusted"))
+  val gps=stats.addReason("GPS_ACCURACY").addReason("GPS_SPEED")
+  assertEquals(1,gps.reasons["GPS_ACCURACY"])
+  assertEquals(1,gps.reasons["GPS_SPEED"])
+  assertEquals(stats.unknown,gps.unknown)
  }
 }

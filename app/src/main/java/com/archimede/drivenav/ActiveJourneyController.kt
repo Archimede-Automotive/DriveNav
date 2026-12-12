@@ -19,6 +19,7 @@ internal class ActiveJourneyController(
  private var centralSample:FreeDriveLimitSample?=null
  private var centralWarning=SpeedWarning()
  private var lastCentralWarningFix=0L
+ private var lastGpsReject:Pair<Long?,String>?=null
  private fun clearCentral(){centralSample=null;state.centralLimit.value=null;centralWarning=SpeedWarning();lastCentralWarningFix=0L}
  private val roadFixes=RoadFixWindow()
  private var closed=false
@@ -42,9 +43,17 @@ internal class ActiveJourneyController(
   monitor.claim(this,true)
   scope.launch{
    while(active){
+    // Use current real GPS even while route matching or rerouting is pending.
+    // RD5 comparison is optional and only comes from the same matched fix.
+    val rawFix=monitor.reading.fix
+    val progress=state.routeProgress.value
+    val legacy=if(rawFix!=null&&progress?.elapsedNanos==rawFix.elapsedNanos&&
+      state.progressState.value==ProgressState.ON_ROUTE&&state.trackedPreview===selected()&&!state.routeBusy.value)
+      tracker?.limit(progress)?.kmh else null
+    sharedSample(rawFix,legacy)
     if(store.centralRoadLimits()){
      val now=SystemClock.elapsedRealtimeNanos()
-     val latest=FreeDriveLimitPolicy.eligible(monitor.reading.fix,now)
+     val latest=FreeDriveLimitPolicy.eligible(rawFix,now)
      val accepted=FreeDriveLimitPolicy.current(centralSample,latest,now)
      state.centralLimit.value=accepted?.limit
      if(latest==null){clearCentral()}
@@ -92,7 +101,7 @@ internal class ActiveJourneyController(
   }
  }
  private fun sharedSample(fix:GpsFix?,legacy:Int?){
-  if(!store.sharedRoadTest()&&!store.centralRoadLimits()){sharedRoad?.close();sharedRoad=null;sharedFixes.clear();clearCentral();return}
+  if(!store.sharedRoadTest()&&!store.centralRoadLimits()){sharedRoad?.close();sharedRoad=null;sharedFixes.clear();lastGpsReject=null;clearCentral();return}
   val probe=sharedRoad?:com.archimede.roadshared.SharedRoadProbe(app){a,b,c,d->state.sharedRoadStats.value=state.sharedRoadStats.value.add(a,b,c,d)}.also{p->
    sharedRoad=p
    p.onUnknownReason={reason->state.sharedRoadStats.value=state.sharedRoadStats.value.addReason(reason)}
@@ -103,8 +112,14 @@ internal class ActiveJourneyController(
     if(centralSample==null)clearCentral()
    }
   }
-  val f=FreeDriveLimitPolicy.eligible(fix,SystemClock.elapsedRealtimeNanos())
-  if(f==null){sharedFixes.clear();clearCentral();probe.offer(null,null);return}
+  val reason=FreeDriveLimitPolicy.rejectionReason(fix,SystemClock.elapsedRealtimeNanos())
+  val f=fix?.takeIf{reason==null}
+  if(f==null){
+   val rejected=fix?.elapsedNanos to (reason?:"GPS_MISSING")
+   if(lastGpsReject!=rejected){state.sharedRoadStats.value=state.sharedRoadStats.value.addReason(rejected.second);lastGpsReject=rejected}
+   sharedFixes.clear();clearCentral();probe.offer(null,null);return
+  }
+  lastGpsReject=null
   val elapsed=f.elapsedNanos/1000000L
   sharedFixes[elapsed]=f
   while(sharedFixes.size>8)sharedFixes.remove(sharedFixes.keys.first())
@@ -115,21 +130,18 @@ internal class ActiveJourneyController(
   val route=selected()?:return
   val t=trackerFor(route)
   if(fix==null||fix.accuracy>35f){
-   sharedSample(null,null)
    deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
    return
   }
   val before=state.routeProgress.value
   if(before!=null&&fix.elapsedNanos<=before.elapsedNanos)return
   if(GpsPolicy.fresh(fix,SystemClock.elapsedRealtimeNanos())==null){
-   sharedSample(null,null)
    deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
    return
   }
   val (matched,clear)=withContext(Dispatchers.Default){val m=t.match(fix,before);m to (m==null&&t.clearDeviation(fix,before))}
   if(!active||selected()!==route)return
   if(matched==null){
-   sharedSample(fix,null)
    deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
    state.progressState.value=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
    arrival=ArrivalEvidence();warning=SpeedWarning()
@@ -155,7 +167,6 @@ internal class ActiveJourneyController(
    currentGuidance.candidate(maneuver,fix.speed)?.let{prompt->voice.speak(prompt.text,request.volume,onCompleted={if(guidance===currentGuidance)currentGuidance.mark(prompt)})}
   }
   val limit=t.limit(matched)
-  sharedSample(fix,limit?.kmh)
   val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
   if(!store.centralRoadLimits()&&store.speedWarning()&&!reminderPending){
    val approximate=store.approximateSpeedWarning()

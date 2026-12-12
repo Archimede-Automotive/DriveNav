@@ -4,13 +4,18 @@ import kotlin.math.hypot
 import kotlin.math.cos
 internal data class FreeDriveLimitSample(val fix:GpsFix,val limit:RoadLimit)
 internal object FreeDriveLimitPolicy{
- fun eligible(fix:GpsFix?,now:Long):GpsFix?{
-  val f=GpsPolicy.fresh(fix,now)?:return null
-  return f.takeIf{now-it.elapsedNanos<=1_500_000_000L&&it.accuracy<=12f&&
-   it.bearing?.let{b->b.isFinite()&&b>=0f&&b<360f}==true&&
-   it.bearingAccuracy?.let{a->a.isFinite()&&a in 0f..25f}==true&&
-   it.speed?.let{s->s.isFinite()&&s>=3f}==true}
+ /** Same conservative gate, with coordinate-free diagnostics for pre-IPC rejection. */
+ fun rejectionReason(fix:GpsFix?,now:Long):String?{
+  val f=fix?:return "GPS_MISSING"
+  if(GpsPolicy.fresh(f,now)==null)return "GPS_INVALID_OR_STALE"
+  if(now-f.elapsedNanos>1_500_000_000L)return "GPS_STALE"
+  if(f.accuracy>12f)return "GPS_ACCURACY"
+  if(f.bearing?.let{it.isFinite()&&it>=0f&&it<360f}!=true)return "GPS_BEARING"
+  if(f.bearingAccuracy?.let{it.isFinite()&&it in 0f..25f}!=true)return "GPS_BEARING_ACCURACY"
+  if(f.speed?.let{it.isFinite()&&it>=3f}!=true)return "GPS_SPEED"
+  return null
  }
+ fun eligible(fix:GpsFix?,now:Long):GpsFix?=fix?.takeIf{rejectionReason(it,now)==null}
  fun fromOrigin(kmh:Int,origin:String?):RoadLimit?{
   if(kmh !in 5..150)return null
   return when(origin){
