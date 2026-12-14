@@ -192,7 +192,7 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
  if(hint.kind!=ManeuverKind.ROUNDABOUT){Icon(painterResource(maneuverIcon(hint.kind)),contentDescription=null,tint=tint,modifier=modifier);return}
  Box(modifier.semantics{contentDescription=if(hint.exit>0)"Rotatoria, uscita "+hint.exit else "Rotatoria"},contentAlignment=Alignment.Center){
   Canvas(Modifier.fillMaxSize()){
-   val d=size.minDimension;val c=Offset(size.width/2,size.height/2);val radius=d*.29f;val stroke=d*.085f
+   val d=size.minDimension;val c=Offset(size.width/2,size.height/2);val radius=d*.25f;val stroke=d*.085f
    val out=if(hint.exitAngle.isFinite())hint.exitAngle-90f else -90f
    val sweep=if(hint.clockwise)((out-90f+720f)%360f).let{if(it<20f)340f else it}else -((90f-out+720f)%360f).let{if(it<20f)340f else it}
    drawCircle(tint.copy(alpha=.20f),radius,c,style=Stroke(stroke))
@@ -200,10 +200,11 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
    drawArc(tint,90f,sweep,false,Offset(c.x-radius,c.y-radius),Size(radius*2,radius*2),style=Stroke(stroke,cap=StrokeCap.Round))
    if(hint.exitAngle.isFinite()){
     val a=Math.toRadians(out.toDouble());val u=Offset(cos(a).toFloat(),sin(a).toFloat());val v=Offset(-u.y,u.x)
-    val tip=c+u*(d*.47f);val foot=c+u*(radius*.94f)
-    drawLine(tint,foot,tip-u*(d*.035f),stroke,StrokeCap.Round)
-    val arrow=Path().apply{moveTo(tip.x,tip.y);val left=tip-u*(d*.13f)+v*(d*.085f);val right=tip-u*(d*.13f)-v*(d*.085f);lineTo(left.x,left.y);lineTo(right.x,right.y);close()}
-    drawPath(arrow,tint)
+    val tip=c+u*(d*.46f);val foot=c+u*(radius*.92f)
+    drawLine(tint,foot,tip,stroke,StrokeCap.Round)
+    val left=tip-u*(d*.17f)+v*(d*.105f);val right=tip-u*(d*.17f)-v*(d*.105f)
+    drawLine(tint,left,tip,stroke,StrokeCap.Round)
+    drawLine(tint,tip,right,stroke,StrokeCap.Round)
    }
   }
   if(hint.exit>0)Text(hint.exit.toString(),fontSize=numberSize.sp,fontWeight=FontWeight.Bold,color=tint)
