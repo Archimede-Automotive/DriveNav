@@ -13,11 +13,10 @@ import androidx.compose.ui.unit.dp
  val results=remember(query){OfflineAreaCatalog.search(query).take(8)}
  Text("Catalogo geografico offline",style=MaterialTheme.typography.titleLarge)
  OutlinedTextField(value=query,onValueChange={query=it},label={Text("Cerca regione o Paese")},singleLine=true,modifier=Modifier.fillMaxWidth())
- if(query.isNotBlank()){
-  if(results.isEmpty())Text("Nessuna area corrispondente")
-  results.forEach{area->
-   TextButton(onClick={selected=area;query=""},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(area.name)}
-  }
+ val choices=if(query.isBlank())OfflineAreaCatalog.packs.map{it.area}.distinct() else results
+ if(query.isNotBlank()&&choices.isEmpty())Text("Nessuna area corrispondente")
+ choices.forEach{area->
+  TextButton(onClick={selected=area;query=""},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(area.name)}
  }
  Text(selected.name,style=MaterialTheme.typography.titleMedium)
  val packs=OfflineAreaCatalog.forArea(selected.id)
@@ -29,7 +28,7 @@ import androidx.compose.ui.unit.dp
    else->false
   }
   ListItem(headlineContent={Text(kind.label)},supportingContent={
-   Text(if(pack==null)"Pacchetto non ancora disponibile" else if(installed)"Archivio installato" else "Disponibile · "+pack.source.bytes+" byte")
+   Text(if(pack==null)"Pacchetto non ancora disponibile" else if(installed)"Archivio installato" else "Disponibile · "+java.lang.String.format(java.util.Locale.ITALIAN,"%.2f MB",pack.source.bytes/1_000_000.0))
   })
   if(pack!=null&&kind!=OfflinePackKind.MAP){
    Text(pack.attribution,style=MaterialTheme.typography.bodySmall)
