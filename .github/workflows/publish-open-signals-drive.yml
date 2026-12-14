@@ -1,0 +1,33 @@
+name: Publish reviewed open signal data only
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['scripts/publish-open-signals-drive.py','.github/workflows/publish-open-signals-drive.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/feature/standalone-offline-20261214'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: drivenav-open-signals-20261213
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact public-license data from private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir reviewed
+          gh release download data-signals-it-nord-est-20261213 --repo "$GITHUB_REPOSITORY" --pattern DriveNav-nord-est-signals.csv --pattern SHA256SUMS.txt --pattern ATTRIBUTION.txt --dir reviewed
+      - name: Install rclone if absent
+        run: command -v rclone || (sudo apt-get update && sudo apt-get install -y rclone)
+      - name: Publish only reviewed ODbL files and verify anonymous downloads
+        env:
+          AUTOMOTIVE_DRIVE_CONFIG: ${{ secrets.AUTOMOTIVE_DRIVE_CONFIG }}
+        run: python3 scripts/publish-open-signals-drive.py
