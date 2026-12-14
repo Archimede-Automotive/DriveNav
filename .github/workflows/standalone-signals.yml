@@ -9,7 +9,9 @@ permissions:
 jobs:
   extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 65
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +49,7 @@ jobs:
               reader.close()
           PY
           sha=$(sha256sum source.osm.pbf | cut -d' ' -f1)
+          [[ "$sha" == "ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37" ]]
           echo "SOURCE_SHA256=$sha" >> "$GITHUB_ENV"
           echo "Candidate source SHA256: $sha"
       - name: Generate and verify signal dataset
@@ -57,4 +60,26 @@ jobs:
           wc -c DriveNav-nord-est-signals.csv
           wc -l DriveNav-nord-est-signals.csv
           echo 'OpenStreetMap contributors — ODbL 1.0; Geofabrik Nord-Est candidate snapshot; cartographic points only.'
-          echo 'Dataset candidate generation only; publisher MD5 verifies transfer, newly computed SHA256 is not a preapproved pin. Review before publishing. No APK, no artifacts, no public distribution.'
+          test "$(wc -c < DriveNav-nord-est-signals.csv)" -eq 226134
+          test "$(wc -l < DriveNav-nord-est-signals.csv)" -eq 6846
+          echo "42f3826bfab57658bf50338aedcb24cae7d8ded4f981068c177e8225dfa2a158  DriveNav-nord-est-signals.csv" | sha256sum -c -
+          sha256sum DriveNav-nord-est-signals.csv > SHA256SUMS.txt
+          printf '%s\n' 'OpenStreetMap contributors — ODbL 1.0' 'https://www.openstreetmap.org/copyright' 'Source: https://download.geofabrik.de/europe/italy/nord-est/nord-est-261213.osm.pbf' 'Source SHA256: ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37' 'Source timestamp: 2026-12-13T21:20:59Z' '6844 cartographic traffic signals; no live signal status or enforcement claims.' > ATTRIBUTION.txt
+      - name: Preserve exact reviewed dataset in private GitHub Releases
+        if: github.ref == 'refs/heads/feature/standalone-offline-20261214'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=data-signals-it-nord-est-20261213
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Existing release preserved; verify existing bytes."
+          else
+            gh release create "$tag" DriveNav-nord-est-signals.csv SHA256SUMS.txt ATTRIBUTION.txt --target "$GITHUB_SHA" --title "DriveNav data — Nord-Est traffic signals 2026-12-13" --notes "Data only. OSM/ODbL attribution included. Verified snapshot reproduced from run 49354221672. No APK." --prerelease
+          fi
+          mkdir published
+          gh release download "$tag" --pattern DriveNav-nord-est-signals.csv --pattern SHA256SUMS.txt --pattern ATTRIBUTION.txt --dir published
+          (cd published && sha256sum -c SHA256SUMS.txt)
+          cmp DriveNav-nord-est-signals.csv published/DriveNav-nord-est-signals.csv
+          cmp SHA256SUMS.txt published/SHA256SUMS.txt
+          cmp ATTRIBUTION.txt published/ATTRIBUTION.txt
