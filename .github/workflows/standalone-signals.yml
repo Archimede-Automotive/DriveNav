@@ -18,15 +18,32 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install osmium==4.3.2
-      - name: Fetch current OSM Nord-Est candidate and verify publisher checksum
+      - name: Fetch dated OSM Nord-Est candidate and verify publisher checksum
         run: |
           set -euo pipefail
           base=https://download.geofabrik.de/europe/italy/nord-est
-          curl --fail --silent --show-error --proto '=https' --max-time 60 --max-filesize 1024 -o source.md5 "$base/nord-est-latest.osm.pbf.md5"
-          curl --fail --silent --show-error --proto '=https' --max-time 1200 --max-filesize 1000000000 -o source.osm.pbf "$base/nord-est-latest.osm.pbf"
+          snapshot=nord-est-261213.osm.pbf
+          fetch() {
+            local url="$1" file="$2" max="$3" timeout="$4" status
+            status=$(curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-time "$timeout" --max-filesize "$max" --output "$file" --write-out '%{http_code}' "$url")
+            [[ "$status" == 200 ]]
+            echo "HTTP $status; $(wc -c < "$file") bytes; $url"
+          }
+          fetch "$base/$snapshot.md5" source.md5 1024 60
           expected=$(awk 'NR==1 {print $1}' source.md5)
           [[ "$expected" =~ ^[0-9a-f]{32}$ ]]
+          fetch "$base/$snapshot" source.osm.pbf 1000000000 1200
           echo "$expected  source.osm.pbf" | md5sum -c -
+          python - <<'PY'
+          import osmium
+          reader = osmium.io.Reader("source.osm.pbf")
+          try:
+              stamp = reader.header().get("osmosis_replication_timestamp")
+              assert stamp, "PBF timestamp missing"
+              print("Verified PBF timestamp:", stamp)
+          finally:
+              reader.close()
+          PY
           sha=$(sha256sum source.osm.pbf | cut -d' ' -f1)
           echo "SOURCE_SHA256=$sha" >> "$GITHUB_ENV"
           echo "Candidate source SHA256: $sha"
