@@ -1,0 +1,71 @@
+name: Verify standalone camera snapshot
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['.github/workflows/validate-standalone-cameras.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/feature/standalone-offline-20261214'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the exact app download endpoint
+        run: |
+          set -euo pipefail
+          url=https://speedcams.world/downloads/world/world-all.csv
+          status=$(curl --fail --silent --show-error --proto '=https' --connect-timeout 15 --max-time 300 --max-filesize 33554432 --header 'Accept-Encoding: identity' --output world-all.csv --write-out '%{http_code}' "$url")
+          echo "HTTP $status; $(wc -c < world-all.csv) bytes"
+          sha256sum world-all.csv
+          [[ "$status" == 200 ]]
+          test "$(wc -c < world-all.csv)" -eq 9554246
+          echo "1b7299e157f7c4d9b492f467fd8417142636eb5a6434a896330e9f4c6b4af105  world-all.csv" | sha256sum -c -
+          python3 - <<'PY'
+          import csv, math, re
+          from collections import Counter
+          ids=set()
+          types=Counter()
+          countries=Counter()
+          with open("world-all.csv", encoding="utf-8-sig", newline="") as stream:
+              reader=csv.reader(stream, strict=True)
+              assert next(reader)==["id","latitude","longitude","name","type","maxspeed","unit","country_code","source"]
+              for row in reader:
+                  assert len(row)==9
+                  i,lat,lon,name,kind,speed,unit,country,source=row
+                  n=int(i)
+                  assert 0<n<=2**63-1 and n not in ids
+                  assert math.isfinite(float(lat)) and -90<=float(lat)<=90
+                  assert math.isfinite(float(lon)) and -180<=float(lon)<=180
+                  assert name and re.fullmatch(r"[A-Za-z0-9_-]{1,48}",kind)
+                  assert re.fullmatch(r"[A-Z]{2}",country)
+                  assert "OpenStreetMap" in source and "ODbL" in source
+                  assert all(not any(ord(c)<32 for c in cell) for cell in row[3:])
+                  ids.add(n)
+                  types[kind]+=1
+                  countries[country]+=1
+          assert len(ids)==76647
+          print("Verified cartographic rows:",len(ids),"countries:",len(countries),"Italy:",countries["IT"],"Morocco:",countries["MA"])
+          print("Types:",dict(sorted(types.items())))
+          print("No verified enforcement direction, operational status, or snapshot date.")
+          PY
+      - name: Preserve exact snapshot in a private data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=data-cameras-world-1b7299e1
+          sha256sum world-all.csv > SHA256SUMS.txt
+          printf '%s\n' 'OpenStreetMap contributors — ODbL 1.0; via SpeedCams.world.' 'https://www.openstreetmap.org/copyright' 'Source: https://speedcams.world/downloads/world/world-all.csv' 'Snapshot date and enforcement direction/status unknown. Cartographic candidates only.' > ATTRIBUTION.txt
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" world-all.csv SHA256SUMS.txt ATTRIBUTION.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "DriveNav data — world camera candidates (1b7299e1)" --notes "Exact reviewed ODbL snapshot. 76647 cartographic candidates. No APK, no enforcement claims." --prerelease
+          fi
+          mkdir published
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern world-all.csv --pattern SHA256SUMS.txt --pattern ATTRIBUTION.txt --dir published
+          (cd published && sha256sum -c SHA256SUMS.txt)
+          cmp world-all.csv published/world-all.csv
+          cmp SHA256SUMS.txt published/SHA256SUMS.txt
+          cmp ATTRIBUTION.txt published/ATTRIBUTION.txt
