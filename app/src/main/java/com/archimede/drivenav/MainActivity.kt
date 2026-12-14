@@ -191,6 +191,19 @@ class MainActivity:ComponentActivity(){
    finally{localCameraBusy=false}
   }
  }
+ fun downloadLocalLimits(spec:LocalRoadArchiveSpec){
+  if(localCameraBusy||routeFollowing||routeBusy||spec !in LocalRoadArchiveCatalog.archives)return
+  localCameraBusy=true;localCameraProgress=0f;localCameraMessage=null
+  scope.launch{
+   try{
+    LocalRoadLimits.install(context,spec){localCameraProgress=it}
+    localCameraRevision++
+    localCameraMessage="Archivio limiti installato e verificato."
+   }catch(e:CancellationException){throw e}
+   catch(_:Exception){localCameraMessage="Download o verifica limiti non riusciti. Archivio precedente conservato."}
+   finally{localCameraBusy=false}
+  }
+ }
  fun deleteRoadPack(pack:OfflineCatalogPack){
   if(localCameraBusy||routeFollowing||routeBusy||pack !in OfflineAreaCatalog.packs||pack.kind==OfflinePackKind.MAP)return
   localCameraBusy=true
@@ -345,7 +358,7 @@ class MainActivity:ComponentActivity(){
     "settings"->Column(body){
      TopAppBar(title={Text("Impostazioni")},navigationIcon={TextButton(onClick={screen="map"},enabled=!importing,modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
      Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-      OfflineCatalogPanel(localCameraReady,localSignalReady,localCameraBusy,!routeFollowing&&!routeBusy&&!importing&&!verifying,{downloadRoadPack(it)},{deleteRoadPack(it)})
+      OfflineCatalogPanel(localCameraReady,localSignalReady,localCameraBusy,!routeFollowing&&!routeBusy&&!importing&&!verifying,{downloadRoadPack(it)},{deleteRoadPack(it)},localRoadReady,{downloadLocalLimits(it)})
       if(localCameraBusy)LinearProgressIndicator(progress={localCameraProgress},modifier=Modifier.fillMaxWidth())
       localCameraMessage?.let{Text(it)}
       HorizontalDivider()

@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** Manual catalog selection, independent of GPS. Unpublished packages cannot be downloaded. */
-@Composable internal fun OfflineCatalogPanel(cameraInstalled:Boolean,signalsInstalled:Set<String>,busy:Boolean,allowed:Boolean,onDownload:(OfflineCatalogPack)->Unit,onDelete:(OfflineCatalogPack)->Unit){
+@Composable internal fun OfflineCatalogPanel(cameraInstalled:Boolean,signalsInstalled:Set<String>,busy:Boolean,allowed:Boolean,onDownload:(OfflineCatalogPack)->Unit,onDelete:(OfflineCatalogPack)->Unit,roadInstalled:Boolean,onRoadDownload:(LocalRoadArchiveSpec)->Unit){
  var query by remember{mutableStateOf("")}
  var selected by remember{mutableStateOf(OfflineAreaCatalog.world)}
  val results=remember(query){OfflineAreaCatalog.search(query).take(8)}
@@ -34,6 +34,16 @@ import androidx.compose.ui.unit.dp
    Text(pack.attribution,style=MaterialTheme.typography.bodySmall)
    Button(enabled=allowed&&!busy,onClick={onDownload(pack)},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(if(installed)"Riscarica "+kind.label.lowercase() else "Scarica "+kind.label.lowercase())}
    if(installed)OutlinedButton(enabled=allowed&&!busy,onClick={onDelete(pack)},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Elimina archivio")}
+  }
+ }
+ if(selected==OfflineAreaCatalog.northEast){
+  val limits=LocalRoadArchiveCatalog.archives.firstOrNull{it.region=="nord-est"}
+  ListItem(headlineContent={Text("Limiti di velocità offline")},supportingContent={
+   Text(if(limits==null)"Archivio in preparazione" else if(roadInstalled)"Archivio locale presente" else "Disponibile · "+java.lang.String.format(java.util.Locale.ITALIAN,"%.1f MB",limits.compressedBytes/1_000_000.0))
+  })
+  if(limits!=null){
+   Text("© OpenStreetMap contributors · ODbL 1.0. I limiti cartografici non sostituiscono la segnaletica.",style=MaterialTheme.typography.bodySmall)
+   Button(enabled=allowed&&!busy,onClick={onRoadDownload(limits)},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(if(roadInstalled)"Riscarica limiti" else "Scarica limiti")}
   }
  }
  Text("La disponibilità dipende dagli archivi pubblicati. Il suggerimento automatico GPS sarà attivato dopo verifica dei confini offline.",style=MaterialTheme.typography.bodySmall)
