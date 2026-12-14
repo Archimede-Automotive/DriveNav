@@ -296,6 +296,8 @@ class MainActivity:ComponentActivity(){
     "settings"->Column(body){
      TopAppBar(title={Text("Impostazioni")},navigationIcon={TextButton(onClick={screen="map"},enabled=!importing,modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
      Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+      OfflineCatalogPanel(localCameraReady)
+      HorizontalDivider()
       Text("Libreria cartografica",style=MaterialTheme.typography.titleLarge)
       Card(Modifier.fillMaxWidth()){
        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){

@@ -1,0 +1,34 @@
+name: DriveNav standalone traffic signal dataset
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['scripts/build_signals.py','.github/workflows/standalone-signals.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install osmium==4.3.2
+      - name: Fetch and verify pinned OSM Nord-Est extract
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --proto '=https' --max-time 1200 --max-filesize 1000000000 -o source.osm.pbf https://download.geofabrik.de/europe/italy/nord-est/nord-est-261205.osm.pbf
+          echo "63878893721582efaf18f8a1f87cf9250c4a1bb8925bf7a67a64690ac9dffd5a  source.osm.pbf" | sha256sum -c -
+      - name: Generate and verify signal dataset
+        run: |
+          set -euo pipefail
+          python scripts/build_signals.py source.osm.pbf DriveNav-nord-est-signals.csv --source-sha256 63878893721582efaf18f8a1f87cf9250c4a1bb8925bf7a67a64690ac9dffd5a
+          sha256sum DriveNav-nord-est-signals.csv
+          wc -c DriveNav-nord-est-signals.csv
+          wc -l DriveNav-nord-est-signals.csv
+          echo 'OpenStreetMap contributors — ODbL 1.0; Geofabrik Nord-Est 2026-12-05 snapshot; cartographic points only.'
+          echo 'Dataset candidate generation only. No APK, no artifacts, no public distribution.'
