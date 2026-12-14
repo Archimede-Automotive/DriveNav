@@ -9,7 +9,7 @@ permissions:
 jobs:
   extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,7 +32,9 @@ jobs:
           fetch "$base/$snapshot.md5" source.md5 1024 60
           expected=$(awk 'NR==1 {print $1}' source.md5)
           [[ "$expected" =~ ^[0-9a-f]{32}$ ]]
-          fetch "$base/$snapshot" source.osm.pbf 1000000000 1200
+          # Previous run received 544960512 of 628690879 bytes in 1200 s.
+          # Allow a bounded slower transfer; keep size, HTTPS and integrity gates.
+          fetch "$base/$snapshot" source.osm.pbf 1000000000 2700
           echo "$expected  source.osm.pbf" | md5sum -c -
           python - <<'PY'
           import osmium
