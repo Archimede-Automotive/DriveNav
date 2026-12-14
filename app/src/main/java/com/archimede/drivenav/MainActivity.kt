@@ -384,6 +384,19 @@ class MainActivity:ComponentActivity(){
          finally{localCameraBusy=false}
         }
        }){Text(if(localCameraReady)"Riscarica autovelox" else "Scarica autovelox")}
+       if(localCameraReady)OutlinedButton(enabled=!localCameraBusy&&!routeFollowing&&!routeBusy,onClick={
+        localCameraBusy=true
+        scope.launch{
+         try{
+          val removed=withContext(Dispatchers.IO){
+           val file=LocalCameraArchive.file(LocalCameraDownload.directory(context))
+           !file.exists()||file.delete()
+          }
+          localCameraRevision++
+          localCameraMessage=if(removed)"Archivio locale rimosso." else "Impossibile rimuovere l'archivio."
+         }finally{localCameraBusy=false}
+        }
+       }){Text("Elimina archivio autovelox locale")}
        if(localCameraBusy)LinearProgressIndicator(progress={localCameraProgress},modifier=Modifier.fillMaxWidth())
        localCameraMessage?.let{Text(it)}
        ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Richiede archivio semafori in DriveRoad; non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})

@@ -76,11 +76,11 @@ internal class DriveRouter(private val context:Context,private val store:Library
     val dir=prepareDir()
     setupMs=SystemClock.elapsedRealtime()-workerAt
     val candidates=mutableListOf<RouteCandidate>();var partial=false
-    fun run(short:Boolean,p:RoutePrefs,alternative:Int=0,raw:RawRouteReference?=null){
+    fun run(short:Boolean,p:RoutePrefs,alternative:Int=0,raw:RawRouteReference?=null,forceHeading:Boolean=true){
      if(!cont.isActive)return
      val rc=RoutingContext().apply{
       localFunction=profile(dir,p,short).absolutePath;memoryclass=64;setAlternativeIdx(alternative)
-      if(single&&heading!=null&&heading in 0..359){startDirection=heading;forceUseStartDirection=true}
+      if(single&&forceHeading&&heading!=null&&heading in 0..359){startDirection=heading;forceUseStartDirection=true}
       if(raw!=null)driveNavRawTrack=raw.track
      }
      val points=RoutingParamCollector().readPositions(doubleArrayOf(from.lon,to.lon),doubleArrayOf(from.lat,to.lat))
@@ -112,8 +112,13 @@ internal class DriveRouter(private val context:Context,private val store:Library
      (it.prefs==prefs||(requireFree&&prefs.toll&&it.prefs==prefs.copy(toll=false)))}
     if(reusable!=null){
      run(shortOnly,reusable.prefs,raw=reusable)
-     if(candidates.isEmpty()&&cont.isActive){fallback=true;run(shortOnly,prefs)}
-    }else run(if(single)shortOnly else false,prefs)
+     if(candidates.isEmpty()&&cont.isActive){fallback=true;run(shortOnly,prefs,forceHeading=false)}
+    }else{
+     run(if(single)shortOnly else false,prefs)
+     if(single&&heading!=null&&candidates.isEmpty()&&cont.isActive&&failure in setOf(RouteFailure.NO_ROUTE,RouteFailure.TIMEOUT)){
+      fallback=true;run(shortOnly,prefs,forceHeading=false)
+     }
+    }
     if(!single){
      if(cont.isActive&&candidates.isNotEmpty())onUpdate(RouteBatch(RouteChoices.select(candidates,true),partial=true))
      run(true,prefs)
