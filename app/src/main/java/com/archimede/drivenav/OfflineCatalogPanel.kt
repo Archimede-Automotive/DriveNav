@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** Manual catalog selection, independent of GPS. Unpublished packages cannot be downloaded. */
-@Composable internal fun OfflineCatalogPanel(cameraInstalled:Boolean){
+@Composable internal fun OfflineCatalogPanel(cameraInstalled:Boolean,signalsInstalled:Set<String>,busy:Boolean,allowed:Boolean,onDownload:(OfflineCatalogPack)->Unit,onDelete:(OfflineCatalogPack)->Unit){
  var query by remember{mutableStateOf("")}
  var selected by remember{mutableStateOf(OfflineAreaCatalog.world)}
  val results=remember(query){OfflineAreaCatalog.search(query).take(8)}
@@ -23,9 +23,19 @@ import androidx.compose.ui.unit.dp
  val packs=OfflineAreaCatalog.forArea(selected.id)
  OfflinePackKind.entries.forEach{kind->
   val pack=packs.firstOrNull{it.kind==kind}
+  val installed=when(kind){
+   OfflinePackKind.CAMERAS->selected==OfflineAreaCatalog.world&&cameraInstalled
+   OfflinePackKind.SIGNALS->selected.id in signalsInstalled
+   else->false
+  }
   ListItem(headlineContent={Text(kind.label)},supportingContent={
-   Text(if(pack==null)"Pacchetto non ancora disponibile" else if(kind==OfflinePackKind.CAMERAS&&cameraInstalled)"Archivio installato" else "Disponibile · usa Scarica autovelox nella sezione seguente")
+   Text(if(pack==null)"Pacchetto non ancora disponibile" else if(installed)"Archivio installato" else "Disponibile · "+pack.source.bytes+" byte")
   })
+  if(pack!=null&&kind!=OfflinePackKind.MAP){
+   Text(pack.attribution,style=MaterialTheme.typography.bodySmall)
+   Button(enabled=allowed&&!busy,onClick={onDownload(pack)},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(if(installed)"Riscarica "+kind.label.lowercase() else "Scarica "+kind.label.lowercase())}
+   if(installed)OutlinedButton(enabled=allowed&&!busy,onClick={onDelete(pack)},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Elimina archivio")}
+  }
  }
  Text("La disponibilità dipende dagli archivi pubblicati. Il suggerimento automatico GPS sarà attivato dopo verifica dei confini offline.",style=MaterialTheme.typography.bodySmall)
 }

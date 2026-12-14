@@ -162,17 +162,62 @@ class MainActivity:ComponentActivity(){
  var viewport by remember{mutableStateOf<MapViewport?>(null)}
  var localCameraRevision by remember{mutableIntStateOf(0)}
  var localCameraReady by remember{mutableStateOf(false)}
+ var localSignalReady by remember{mutableStateOf<Set<String>>(emptySet())}
  var localCameraBusy by remember{mutableStateOf(false)}
  var localCameraProgress by remember{mutableFloatStateOf(0f)}
  var localCameraMessage by remember{mutableStateOf<String?>(null)}
  LaunchedEffect(localCameraRevision){
   localCameraReady=withContext(Dispatchers.IO){runCatching{LocalCameraArchive.summary(LocalCameraDownload.directory(context))!=null}.getOrDefault(false)}
+  localSignalReady=withContext(Dispatchers.IO){
+   OfflineAreaCatalog.packs.filter{it.kind==OfflinePackKind.SIGNALS}.filter{pack->
+    runCatching{LocalSignalArchive.count(LocalSignalDownload.directory(context,pack.area))>0}.getOrDefault(false)
+   }.map{it.area.id}.toSet()
+  }
+ }
+ fun downloadRoadPack(pack:OfflineCatalogPack){
+  if(localCameraBusy||routeFollowing||routeBusy||pack !in OfflineAreaCatalog.packs||pack.kind==OfflinePackKind.MAP)return
+  localCameraBusy=true;localCameraProgress=0f;localCameraMessage=null
+  scope.launch{
+   try{
+    val count=when(pack.kind){
+     OfflinePackKind.CAMERAS->LocalCameraDownload.install(context){localCameraProgress=it}.total
+     OfflinePackKind.SIGNALS->LocalSignalDownload.install(context,pack){localCameraProgress=it}
+     else->error("Unsupported pack")
+    }
+    localCameraRevision++
+    localCameraMessage="Archivio verificato: "+count+" punti cartografici."
+   }catch(e:CancellationException){throw e}
+   catch(_:Exception){localCameraMessage="Download o verifica non riusciti. Archivio precedente conservato."}
+   finally{localCameraBusy=false}
+  }
+ }
+ fun deleteRoadPack(pack:OfflineCatalogPack){
+  if(localCameraBusy||routeFollowing||routeBusy||pack !in OfflineAreaCatalog.packs||pack.kind==OfflinePackKind.MAP)return
+  localCameraBusy=true
+  scope.launch{
+   try{
+    val removed=withContext(Dispatchers.IO){
+     val file=when(pack.kind){
+      OfflinePackKind.CAMERAS->LocalCameraArchive.file(LocalCameraDownload.directory(context))
+      OfflinePackKind.SIGNALS->LocalSignalArchive.file(LocalSignalDownload.directory(context,pack.area))
+      else->error("Unsupported pack")
+     }
+     !file.exists()||file.delete()
+    }
+    localCameraRevision++
+    localCameraMessage=if(removed)"Archivio locale rimosso." else "Impossibile rimuovere l'archivio."
+   }catch(e:CancellationException){throw e}
+   catch(_:Exception){localCameraMessage="Impossibile rimuovere l'archivio."}
+   finally{localCameraBusy=false}
+  }
  }
  val showRoadPoints=screen=="map"&&!searchOpen&&!inPip
- val legacyCameraPoints=rememberCameraCandidates(viewport,(cameraMapPoints&&!localCameraReady||signalMapPoints)&&showRoadPoints)
-  .let{CameraCandidatePolicy.visible(it,cameraMapPoints&&!localCameraReady,signalMapPoints)}
+ val legacySignals=signalMapPoints&&localSignalReady.isEmpty()
+ val legacyCameraPoints=rememberCameraCandidates(viewport,(cameraMapPoints&&!localCameraReady||legacySignals)&&showRoadPoints)
+  .let{CameraCandidatePolicy.visible(it,cameraMapPoints&&!localCameraReady,legacySignals)}
  val localCameraPoints=rememberLocalCameraPoints(viewport,localCameraReady&&cameraMapPoints&&showRoadPoints,localCameraRevision)
- val cameraPoints=legacyCameraPoints+localCameraPoints
+ val localSignalPoints=rememberLocalSignalPoints(viewport,localSignalReady.isNotEmpty()&&signalMapPoints&&showRoadPoints,localCameraRevision)
+ val cameraPoints=legacyCameraPoints+localCameraPoints+localSignalPoints
  val activePreview=if(routeFollowing)routes.getOrNull(chosen)?.route?.preview else null
  var routeProgress by session.routeProgress
  var progressState by session.progressState
@@ -296,7 +341,9 @@ class MainActivity:ComponentActivity(){
     "settings"->Column(body){
      TopAppBar(title={Text("Impostazioni")},navigationIcon={TextButton(onClick={screen="map"},enabled=!importing,modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
      Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-      OfflineCatalogPanel(localCameraReady)
+      OfflineCatalogPanel(localCameraReady,localSignalReady,localCameraBusy,!routeFollowing&&!routeBusy&&!importing&&!verifying,{downloadRoadPack(it)},{deleteRoadPack(it)})
+      if(localCameraBusy)LinearProgressIndicator(progress={localCameraProgress},modifier=Modifier.fillMaxWidth())
+      localCameraMessage?.let{Text(it)}
       HorizontalDivider()
       Text("Libreria cartografica",style=MaterialTheme.typography.titleLarge)
       Card(Modifier.fillMaxWidth()){
@@ -371,37 +418,8 @@ class MainActivity:ComponentActivity(){
       Text("Limiti non indicativi: oltre il limite per almeno 1 s. Limiti indicativi: oltre +3 km/h per almeno 3 s, se abilitati. Non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
        ListItem(headlineContent={Text("Limiti in guida libera (DriveRoad)")},supportingContent={Text("Senza itinerario, con mappa in primo piano e GPS attivo. Richiede un archivio installato e il servizio locale condiviso attivato in DriveRoad da fermo. Nessun limite in caso di dati incerti.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
        ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Usa l'archivio privato DriveNav se installato; altrimenti fonte legacy DriveRoad. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
-       Text("Archivio autovelox DriveNav",style=MaterialTheme.typography.titleMedium)
-       Text(if(localCameraReady)"Archivio mondiale verificato installato nella memoria privata." else "Pacchetto mondiale sperimentale · 9,55 MB da scaricare. La copertura non è garantita.")
-       Text(LocalCameraArchive.ATTRIBUTION,style=MaterialTheme.typography.bodySmall)
-       Button(enabled=!localCameraBusy&&!routeFollowing&&!routeBusy,onClick={
-        localCameraBusy=true;localCameraProgress=0f;localCameraMessage=null
-        scope.launch{
-         try{
-          val result=LocalCameraDownload.install(context){localCameraProgress=it}
-          localCameraRevision++
-          localCameraMessage="Archivio verificato: "+result.total+" punti candidati."
-         }catch(e:CancellationException){throw e}
-         catch(_:Exception){localCameraMessage="Download o verifica non riusciti. Archivio precedente conservato."}
-         finally{localCameraBusy=false}
-        }
-       }){Text(if(localCameraReady)"Riscarica autovelox" else "Scarica autovelox")}
-       if(localCameraReady)OutlinedButton(enabled=!localCameraBusy&&!routeFollowing&&!routeBusy,onClick={
-        localCameraBusy=true
-        scope.launch{
-         try{
-          val removed=withContext(Dispatchers.IO){
-           val file=LocalCameraArchive.file(LocalCameraDownload.directory(context))
-           !file.exists()||file.delete()
-          }
-          localCameraRevision++
-          localCameraMessage=if(removed)"Archivio locale rimosso." else "Impossibile rimuovere l'archivio."
-         }finally{localCameraBusy=false}
-        }
-       }){Text("Elimina archivio autovelox locale")}
-       if(localCameraBusy)LinearProgressIndicator(progress={localCameraProgress},modifier=Modifier.fillMaxWidth())
-       localCameraMessage?.let{Text(it)}
-       ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Richiede archivio semafori in DriveRoad; non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
+       Text("Scarica o elimina gli archivi nel catalogo geografico offline.",style=MaterialTheme.typography.bodySmall)
+       ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Usa archivi DriveNav se installati; altrimenti fonte legacy DriveRoad. Non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
        ListItem(headlineContent={Text("Limiti centralizzati DriveRoad in navigazione")},supportingContent={Text("Stessa fonte del cruscotto. Richiede servizio limiti e archivio attivo in DriveRoad. Se disattivi l'opzione, usa i limiti RD5. Dati incerti: nessun limite e nessun avviso.")},trailingContent={Switch(centralRoadLimits,{centralRoadLimits=it;store.setCentralRoadLimits(it);session.centralLimit.value=null})})
        ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Statistiche di confronto con RD5. Non cambia la fonte operativa selezionata.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
       if(sharedRoadTest){
