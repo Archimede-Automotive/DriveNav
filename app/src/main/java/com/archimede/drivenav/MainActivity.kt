@@ -160,8 +160,19 @@ class MainActivity:ComponentActivity(){
  }
  val gps=rememberGps(gpsEnabled&&!routeFollowing,gpsPermission)
  var viewport by remember{mutableStateOf<MapViewport?>(null)}
-  val cameraPoints=rememberCameraCandidates(viewport,(cameraMapPoints||signalMapPoints)&&screen=="map"&&!searchOpen&&!inPip)
-  .let{CameraCandidatePolicy.visible(it,cameraMapPoints,signalMapPoints)}
+ var localCameraRevision by remember{mutableIntStateOf(0)}
+ var localCameraReady by remember{mutableStateOf(false)}
+ var localCameraBusy by remember{mutableStateOf(false)}
+ var localCameraProgress by remember{mutableFloatStateOf(0f)}
+ var localCameraMessage by remember{mutableStateOf<String?>(null)}
+ LaunchedEffect(localCameraRevision){
+  localCameraReady=withContext(Dispatchers.IO){runCatching{LocalCameraArchive.summary(LocalCameraDownload.directory(context))!=null}.getOrDefault(false)}
+ }
+ val showRoadPoints=screen=="map"&&!searchOpen&&!inPip
+ val legacyCameraPoints=rememberCameraCandidates(viewport,(cameraMapPoints&&!localCameraReady||signalMapPoints)&&showRoadPoints)
+  .let{CameraCandidatePolicy.visible(it,cameraMapPoints&&!localCameraReady,signalMapPoints)}
+ val localCameraPoints=rememberLocalCameraPoints(viewport,localCameraReady&&cameraMapPoints&&showRoadPoints,localCameraRevision)
+ val cameraPoints=legacyCameraPoints+localCameraPoints
  val activePreview=if(routeFollowing)routes.getOrNull(chosen)?.route?.preview else null
  var routeProgress by session.routeProgress
  var progressState by session.progressState
@@ -355,9 +366,26 @@ class MainActivity:ComponentActivity(){
        OutlinedButton(enabled=voice?.canWarn(speedAlertMode,speedAlertVolume)==true,onClick={voice?.warn(speedAlertMode,false,speedAlertVolume)}){Text("Prova avviso")}
        Text("Indipendente dalla voce delle manovre. Il volume generale non viene modificato.",style=MaterialTheme.typography.bodySmall)
       ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Se disattivato, i limiti ≈ non generano avvisi visivi o sonori. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
-      Text("Soglia di notifica: +3 km/h; non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
+      Text("Limiti non indicativi: oltre il limite per almeno 1 s. Limiti indicativi: oltre +3 km/h per almeno 3 s, se abilitati. Non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
        ListItem(headlineContent={Text("Limiti in guida libera (DriveRoad)")},supportingContent={Text("Senza itinerario, con mappa in primo piano e GPS attivo. Richiede un archivio installato e il servizio locale condiviso attivato in DriveRoad da fermo. Nessun limite in caso di dati incerti.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
-       ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Richiede archivio autovelox e attivazione in DriveRoad. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
+       ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Usa l'archivio privato DriveNav se installato; altrimenti fonte legacy DriveRoad. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
+       Text("Archivio autovelox DriveNav",style=MaterialTheme.typography.titleMedium)
+       Text(if(localCameraReady)"Archivio mondiale verificato installato nella memoria privata." else "Pacchetto mondiale sperimentale · 9,55 MB da scaricare. La copertura non è garantita.")
+       Text(LocalCameraArchive.ATTRIBUTION,style=MaterialTheme.typography.bodySmall)
+       Button(enabled=!localCameraBusy&&!routeFollowing&&!routeBusy,onClick={
+        localCameraBusy=true;localCameraProgress=0f;localCameraMessage=null
+        scope.launch{
+         try{
+          val result=LocalCameraDownload.install(context){localCameraProgress=it}
+          localCameraRevision++
+          localCameraMessage="Archivio verificato: "+result.total+" punti candidati."
+         }catch(e:CancellationException){throw e}
+         catch(_:Exception){localCameraMessage="Download o verifica non riusciti. Archivio precedente conservato."}
+         finally{localCameraBusy=false}
+        }
+       }){Text(if(localCameraReady)"Riscarica autovelox" else "Scarica autovelox")}
+       if(localCameraBusy)LinearProgressIndicator(progress={localCameraProgress},modifier=Modifier.fillMaxWidth())
+       localCameraMessage?.let{Text(it)}
        ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Richiede archivio semafori in DriveRoad; non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
        ListItem(headlineContent={Text("Limiti centralizzati DriveRoad in navigazione")},supportingContent={Text("Stessa fonte del cruscotto. Richiede servizio limiti e archivio attivo in DriveRoad. Se disattivi l'opzione, usa i limiti RD5. Dati incerti: nessun limite e nessun avviso.")},trailingContent={Switch(centralRoadLimits,{centralRoadLimits=it;store.setCentralRoadLimits(it);session.centralLimit.value=null})})
        ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Statistiche di confronto con RD5. Non cambia la fonte operativa selezionata.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
