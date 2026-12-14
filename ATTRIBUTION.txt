@@ -1,0 +1,6 @@
+OpenStreetMap contributors — ODbL 1.0
+https://www.openstreetmap.org/copyright
+Source: https://download.geofabrik.de/europe/italy/nord-est/nord-est-261213.osm.pbf
+Source SHA256: ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37
+Source timestamp: 2026-12-13T21:20:59Z
+6844 cartographic traffic signals; no live signal status or enforcement claims.
