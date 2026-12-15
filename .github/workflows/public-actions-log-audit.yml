@@ -1,0 +1,101 @@
+name: Public Actions historical log audit
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['.github/workflows/public-actions-log-audit.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  audit:
+    if: github.repository == 'Archimede-Automotive/DriveNav' && github.ref == 'refs/heads/feature/standalone-offline-20261214' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+    steps:
+      - name: Retrieve retained historical logs with read-only Actions token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/drivenav-log-audit"
+          mkdir -p "$root/logs"
+          python3 - "$root" <<'PY'
+          import json, pathlib, subprocess, sys, zipfile, shutil
+          root=pathlib.Path(sys.argv[1])
+          repo="Archimede-Automotive/DriveNav"
+          def api(path):
+              return subprocess.run(["gh","api","--paginate","--slurp",path],capture_output=True,check=True)
+          pages=json.loads(api(f"repos/{repo}/actions/runs?per_page=100").stdout)
+          runs={r["id"]:r for page in pages for r in page["workflow_runs"]}
+          assert len(runs)==pages[0]["total_count"], "Run inventory changed; retry review"
+          assert len(runs)<=500, "Review scope exceeds bounded audit"
+          completed=[r for r in runs.values() if r["status"]=="completed"]
+          scanned=missing=files=total=0
+          for run in completed:
+              rid=run["id"]
+              # Include historical attempts, not only latest reruns.
+              for attempt in range(1,run.get("run_attempt",1)+1):
+                  dest=root/"download.zip"
+                  with dest.open("wb") as out:
+                      p=subprocess.run(["gh","api",f"repos/{repo}/actions/runs/{rid}/attempts/{attempt}/logs"],stdout=out,stderr=subprocess.PIPE,timeout=120)
+                  if p.returncode:
+                      dest.unlink(missing_ok=True)
+                      if b"HTTP 404" in p.stderr or b"HTTP 410" in p.stderr:
+                          missing+=1
+                          continue
+                      raise SystemExit("Log retrieval failed; details withheld")
+                  if dest.stat().st_size>128*1024*1024: raise SystemExit("Log archive exceeds audit bound")
+                  with zipfile.ZipFile(dest) as z:
+                      for info in z.infolist():
+                          if info.is_dir(): continue
+                          if info.file_size>64*1024*1024 or total+info.file_size>2*1024*1024*1024: raise SystemExit("Log expansion exceeds audit bound")
+                          # Ignore untrusted archive names; extract only into private synthetic paths.
+                          name=root/"logs"/f"{rid}-{attempt}-{files:06d}.txt"
+                          with z.open(info) as src,name.open("xb") as dst:
+                              shutil.copyfileobj(src,dst,1024*1024)
+                          if name.stat().st_size!=info.file_size: raise SystemExit("Log size mismatch")
+                          files+=1
+                          total+=info.file_size
+                  dest.unlink()
+                  scanned+=1
+          metrics={"runs":len(runs),"completed":len(completed),"unfinished":len(runs)-len(completed),"attempts_scanned":scanned,"attempts_unavailable":missing,"files":files,"bytes":total}
+          (root/"metrics.json").write_text(json.dumps(metrics))
+          print("Log inventory:",json.dumps(metrics,sort_keys=True))
+          if not scanned or not files: raise SystemExit("No retained logs acquired")
+          PY
+      - name: Scan retained logs; publish counts only
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/drivenav-log-audit"
+          umask 077
+          GOBIN="$root/bin" GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go install github.com/zricethezav/gitleaks/v8@v8.24.2 >"$root/tool.log" 2>&1 || { echo "::error::Pinned scanner installation failed"; exit 1; }
+          printf '[extend]\nuseDefault = true\n' > "$root/scan.toml"
+          touch "$root/empty.ignore"
+          set +e
+          "$root/bin/gitleaks" dir --config "$root/scan.toml" --gitleaks-ignore-path "$root/empty.ignore" --ignore-gitleaks-allow --redact=100 --no-banner --max-target-megabytes 65 --exit-code 23 --report-format json --report-path "$root/report.json" "$root/logs" >"$root/scan.log" 2>&1
+          rc=$?
+          set -e
+          if [[ "$rc" != 0 && "$rc" != 23 ]]; then echo "::error::Scanner failed; result unknown"; exit 1; fi
+          python3 - "$root" "$rc" <<'PY'
+          import json, pathlib, re, sys, collections
+          root=pathlib.Path(sys.argv[1])
+          findings=json.loads((root/"report.json").read_text()) or []
+          metrics=json.loads((root/"metrics.json").read_text())
+          if not isinstance(findings,list) or (int(sys.argv[2])==23)!=bool(findings): raise SystemExit("Invalid scanner status")
+          rules=collections.Counter(f.get("RuleID","unknown") for f in findings)
+          for rule,count in sorted(rules.items()):
+              print("Rule:",rule if re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",rule) else "other","count:",count)
+          print("Historical log pattern findings:",len(findings))
+          print("Unavailable historical attempts:",metrics["attempts_unavailable"])
+          if findings: raise SystemExit("Private review required; no raw findings published")
+          if metrics["attempts_unavailable"]: raise SystemExit("Historical logs missing; coverage incomplete")
+          print("PASS: retained completed Actions logs pattern scan; not proof of absence of credentials.")
+          print("Excluded: unfinished runs, deleted logs, release asset contents and native security alerts.")
+          PY
+      - name: Remove temporary private scan data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/drivenav-log-audit"
