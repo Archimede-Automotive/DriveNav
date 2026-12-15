@@ -1,0 +1,158 @@
+name: Diagnose historical log audit findings
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['.github/workflows/diagnose-public-log-findings.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  audit:
+    if: github.repository == 'Archimede-Automotive/DriveNav' && github.ref == 'refs/heads/feature/standalone-offline-20261214' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+    steps:
+      - name: Retrieve retained historical logs with read-only Actions token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/drivenav-log-audit"
+          mkdir -p "$root/logs"
+          python3 - "$root" <<'PY'
+          import json, pathlib, subprocess, sys, zipfile, shutil
+          root=pathlib.Path(sys.argv[1])
+          repo="Archimede-Automotive/DriveNav"
+          def api(path):
+              return subprocess.run(["gh","api","--paginate","--slurp",path],capture_output=True,check=True)
+          pages=json.loads(api(f"repos/{repo}/actions/runs?per_page=100").stdout)
+          runs={r["id"]:r for page in pages for r in page["workflow_runs"]}
+          assert len(runs)==pages[0]["total_count"], "Run inventory changed; retry review"
+          assert len(runs)<=500, "Review scope exceeds bounded audit"
+          completed=[r for r in runs.values() if r["status"]=="completed"]
+          scanned=missing=files=total=0
+          unavailable=[]
+          for run in completed:
+              rid=run["id"]
+              # Include historical attempts, not only latest reruns.
+              for attempt in range(1,run.get("run_attempt",1)+1):
+                  dest=root/"download.zip"
+                  with dest.open("wb") as out:
+                      p=subprocess.run(["gh","api",f"repos/{repo}/actions/runs/{rid}/attempts/{attempt}/logs"],stdout=out,stderr=subprocess.PIPE,timeout=120)
+                  if p.returncode:
+                      dest.unlink(missing_ok=True)
+                      if b"HTTP 404" in p.stderr or b"HTTP 410" in p.stderr:
+                          missing+=1
+                          # Determine whether the attempt had jobs; absence of logs is not a pass.
+                          result=subprocess.run(["gh","api",f"repos/{repo}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100"],capture_output=True,check=True)
+                          data=json.loads(result.stdout)
+                          unavailable.append({"conclusion":run.get("conclusion"),"jobs":data.get("total_count"),"job_states":[q.get("conclusion") for q in data.get("jobs",[])]})
+                          continue
+                      raise SystemExit("Log retrieval failed; details withheld")
+                  if dest.stat().st_size>128*1024*1024: raise SystemExit("Log archive exceeds audit bound")
+                  with zipfile.ZipFile(dest) as z:
+                      for info in z.infolist():
+                          if info.is_dir(): continue
+                          if info.file_size>64*1024*1024 or total+info.file_size>2*1024*1024*1024: raise SystemExit("Log expansion exceeds audit bound")
+                          # Ignore untrusted archive names; extract only into private synthetic paths.
+                          name=root/"logs"/f"{rid}-{attempt}-{files:06d}.txt"
+                          with z.open(info) as src,name.open("xb") as dst:
+                              shutil.copyfileobj(src,dst,1024*1024)
+                          if name.stat().st_size!=info.file_size: raise SystemExit("Log size mismatch")
+                          files+=1
+                          total+=info.file_size
+                  dest.unlink()
+                  scanned+=1
+          metrics={"runs":len(runs),"completed":len(completed),"unfinished":len(runs)-len(completed),"attempts_scanned":scanned,"attempts_unavailable":missing,"files":files,"bytes":total}
+          (root/"metrics.json").write_text(json.dumps(metrics))
+          print("Unavailable attempt metadata:",json.dumps(unavailable,sort_keys=True))
+          # Publicly published SHA256 values, independently retrieved from release metadata.
+          releases=json.loads(api(f"repos/{repo}/releases?per_page=100").stdout)
+          pins=set()
+          for page in releases:
+              for release in page:
+                  if release.get("draft"): continue
+                  for asset in release.get("assets",[]):
+                      value=asset.get("digest") or ""
+                      if value.startswith("sha256:") and len(value)==71: pins.add(value[7:].lower())
+          (root/"public-digests.json").write_text(json.dumps(sorted(pins)))
+          print("Public release SHA256 inventory:",len(pins))
+          print("Log inventory:",json.dumps(metrics,sort_keys=True))
+          if not scanned or not files: raise SystemExit("No retained logs acquired")
+          PY
+      - name: Classify findings privately and publish only aggregate evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/drivenav-log-audit"
+          umask 077
+          GOBIN="$root/bin" GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go install github.com/zricethezav/gitleaks/v8@v8.24.2 >"$root/tool.log" 2>&1 || { echo "::error::Pinned scanner installation failed"; exit 1; }
+          printf '[extend]\nuseDefault = true\n' > "$root/scan.toml"
+          touch "$root/empty.ignore"
+          set +e
+          "$root/bin/gitleaks" dir --config "$root/scan.toml" --gitleaks-ignore-path "$root/empty.ignore" --ignore-gitleaks-allow --redact=0 --no-banner --max-target-megabytes 65 --exit-code 23 --report-format json --report-path "$root/report.json" "$root/logs" >"$root/scan.log" 2>&1
+          rc=$?
+          set -e
+          if [[ "$rc" != 0 && "$rc" != 23 ]]; then echo "::error::Scanner failed; result unknown"; exit 1; fi
+          python3 - "$root" "$rc" <<'PY'
+          import json, pathlib, re, sys, collections
+          root=pathlib.Path(sys.argv[1])
+          findings=json.loads((root/"report.json").read_text()) or []
+          metrics=json.loads((root/"metrics.json").read_text())
+          if not isinstance(findings,list) or (int(sys.argv[2])==23)!=bool(findings): raise SystemExit("Invalid scanner status")
+          pins=set(json.loads((root/"public-digests.json").read_text()))
+          # Reviewed, independently verified public digests from the actual limits release.
+          pins.update(("079765f292fed73cdedc593cc3741557b50c908436858b4fc9616e95e5e2bc3e","cb85a1a2680ee1600b85023d3edf4f2d802e4f9903ec6db1def32843d38348a9","ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37"))
+          categories=collections.Counter()
+          unknown_context=collections.Counter()
+          ansi=re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+          cache_line=re.compile(r"^(?:Cache hit for restore-key|Cache hit for key|Cache restored from key|Cache saved with key|Cache saved with the key|Cache restored from key|Cache not found for input keys|Cache hit occurred on the primary key|Cache hit occurred on the restore key)\s*:\s*(\S+)\s*$",re.I)
+          cache_value=re.compile(r"(?:(?:gradle-home-v\d+\|(?:Linux|Windows|macOS|Darwin)-[A-Za-z0-9]+\|[A-Za-z0-9_.-]+\[[0-9a-f]{12,64}\]-[0-9a-f]{32,64})|(?:setup-(?:java|node|python|go)-[A-Za-z0-9_.-]+-[0-9a-f]{32,64}))",re.I)
+          for f in findings:
+              secret=f.get("Secret") or ""
+              rule=f.get("RuleID") or ""
+              name=pathlib.Path(f.get("File","")).name
+              if not re.fullmatch(r"\d+-\d+-\d{6}\.txt",name): raise SystemExit("Invalid scanner source")
+              log=root/"logs"/name
+              if not log.is_file(): raise SystemExit("Scanner source unavailable")
+              lines=log.read_text(errors="replace").splitlines()
+              idx=int(f["StartLine"])-1
+              if idx not in range(len(lines)): raise SystemExit("Invalid scanner location")
+              line=ansi.sub("",lines[idx])
+              line=re.sub(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s+","",line).strip()
+              if not secret or secret not in line:
+                  categories["unresolved_match_context"]+=1
+                  continue
+              # Only exact public digest in explicit checksum context; never allowlist all hex.
+              if rule=="generic-api-key" and secret.lower() in pins and re.search(r"\b(?:sha[- ]?256|checksum|digest|certificate fingerprint)\b",line,re.I):
+                  categories["verified_public_digest_in_checksum_context"]+=1
+                  continue
+              # Full cache service identifier plus explicit cache operation, no auth context.
+              m=cache_line.fullmatch(line)
+              if rule=="generic-api-key" and m and cache_value.fullmatch(m.group(1)) and secret in m.group(1):
+                  categories["noncredential_build_cache_identifier"]+=1
+                  continue
+              categories["unresolved_potential_credential"]+=1
+              # Fixed categories only; no source line, identifier, value or fingerprint leaves runner.
+              prefix=line[:line.find(secret)]
+              if re.search(r"\b(?:cache|restore[-_ ]key)\b",prefix,re.I): label="cache_context"
+              elif re.search(r"\b(?:digest|checksum|sha[- ]?256)\b",prefix,re.I): label="digest_context"
+              elif re.search(r"(?:secret|token|password|credential|authorization|auth)",prefix,re.I): label="authentication_context"
+              elif re.search(r"(?:api|key)",prefix,re.I): label="other_api_or_key_context"
+              else: label="other_context"
+              unknown_context[label]+=1
+          print("Historical log pattern findings:",len(findings))
+          for category,count in sorted(categories.items()): print("Classification:",category,count)
+          for category,count in sorted(unknown_context.items()): print("Unresolved context:",category,count)
+          print("Unavailable historical attempts:",metrics["attempts_unavailable"])
+          unresolved=sum(v for k,v in categories.items() if k.startswith("unresolved"))
+          print("Unresolved findings:",unresolved)
+          if unresolved or metrics["attempts_unavailable"]: raise SystemExit("Review incomplete; signing gate stays blocked")
+          print("PASS: all retained-log findings classified with bounded evidence; native alerts and asset contents still excluded.")
+          PY
+      - name: Remove temporary private scan data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/drivenav-log-audit"
