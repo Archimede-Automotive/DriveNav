@@ -27,6 +27,7 @@ internal class OfflineVoice(context:Context){
  private var active:String?=null
  private var closed=false
  private var completion:(()->Unit)?=null
+ private var warningFailure:(()->Unit)?=null
  var ready by mutableStateOf(false)
   private set
  var busy by mutableStateOf(false)
@@ -74,11 +75,13 @@ internal class OfflineVoice(context:Context){
  }
  fun canWarn(mode:SpeedAlertMode,volume:Float)=!closed&&!busy&&volume>0f&&mode!=SpeedAlertMode.OFF&&(!mode.voice||mode.beep||ready)&&
   audio.mode!=AudioManager.MODE_IN_CALL&&audio.mode!=AudioManager.MODE_IN_COMMUNICATION&&audio.mode!=AudioManager.MODE_RINGTONE
- fun warn(mode:SpeedAlertMode,approximate:Boolean,volume:Float):Boolean{
+ fun warn(mode:SpeedAlertMode,approximate:Boolean,volume:Float,onFailed:(()->Unit)?=null):Boolean{
   if(!canWarn(mode,volume))return false
   val message=SpeedAlertPolicy.phrase(approximate)
-  if(!mode.beep)return speak(message,volume)
   val id=begin(volume,false,null)?:return false
+  warningFailure=onFailed
+  if(!mode.beep)return submit(message,volume,id)
+  val requestedAt=android.os.SystemClock.elapsedRealtime()
   try{
    val player=MediaPlayer.create(app,R.raw.drive_speed_double_beep,attrs,0)?:error("beep unavailable")
    beepPlayer=player
@@ -88,14 +91,17 @@ internal class OfflineVoice(context:Context){
    player.setOnCompletionListener{
     if(active==id&&beepPlayer===player){
      beepPlayer=null;runCatching{player.release()}
+     warningFailure=null // Do not repeat a completed beep if optional TTS fails.
+     android.util.Log.d("DriveNavAudio","speed beep completed in ${android.os.SystemClock.elapsedRealtime()-requestedAt} ms")
      if(mode.voice&&ready&&audio.mode==AudioManager.MODE_NORMAL)submit(message,volume,id)else finish(id,true)
     }
    }
    player.start()
+   android.util.Log.d("DriveNavAudio","speed beep start submitted in ${android.os.SystemClock.elapsedRealtime()-requestedAt} ms")
    return true
   }catch(_:Exception){finish(id);return false}
  }
- private fun finish(id:String?,completed:Boolean=false){if(id!=null&&active==id){val done=completion;completion=null;active=null;busy=false;handler.removeCallbacks(timeout);beepPlayer?.let{runCatching{it.release()}};beepPlayer=null;waveDuck.end();focus?.let{audio.abandonAudioFocusRequest(it)};focus=null;if(completed)done?.invoke() else android.util.Log.d("DriveNavAudio","utterance interrupted")}}
+ private fun finish(id:String?,completed:Boolean=false){if(id!=null&&active==id){val done=completion;val failed=warningFailure;completion=null;warningFailure=null;active=null;busy=false;handler.removeCallbacks(timeout);beepPlayer?.let{runCatching{it.release()}};beepPlayer=null;waveDuck.end();focus?.let{audio.abandonAudioFocusRequest(it)};focus=null;if(completed)done?.invoke() else {android.util.Log.d("DriveNavAudio","utterance interrupted");failed?.invoke()}}}
  fun stop(){val id=active;engine?.stop();finish(id)}
  fun close(){closed=true;stop();waveDuck.close();ready=false;engine?.shutdown();engine=null}
 }

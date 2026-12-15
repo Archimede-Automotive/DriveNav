@@ -25,7 +25,7 @@ internal object SpeedAdvisoryPolicy {
   return GpsPolicy.kmh(f)
  }
  fun threshold(road:RoadLimit)=if(road.approximate)3 else 0
- fun holdNanos(road:RoadLimit)=if(road.approximate)3_000_000_000L else 1_000_000_000L
+ fun holdNanos()=1_000_000_000L
  fun classify(road:RoadLimit?,speed:Int?,allowApproximate:Boolean):SpeedAdvisory {
   if(road==null||speed==null||speed<=road.kmh+threshold(road))return SpeedAdvisory.NONE
   return if(road.approximate) {
@@ -38,7 +38,7 @@ internal class SpeedWarning{
  private var since=0L
  private var last=0L
  private var alerted=false
- /** Synchronous TTS submission failed; retain evidence but allow a later fresh sample to retry. */
+ /** Audio submission or playback failed; retain evidence but allow a later fresh sample to retry. */
  fun retryUnspoken(){alerted=false}
  fun observe(road:RoadLimit?,speed:Int?,nanos:Long,allowApproximate:Boolean=false,canAlert:Boolean=true):Boolean{
   // Invalid and out-of-order observations cannot accumulate duration or re-arm an alert.
@@ -52,7 +52,7 @@ internal class SpeedWarning{
   if(speed<=road.kmh){since=0;alerted=false;return false}
   if(speed<=road.kmh+SpeedAdvisoryPolicy.threshold(road)){since=0;return false}
   if(since==0L)since=nanos
-  if(canAlert&&!alerted&&nanos-since>=SpeedAdvisoryPolicy.holdNanos(road)){alerted=true;return true}
+  if(canAlert&&!alerted&&nanos-since>=SpeedAdvisoryPolicy.holdNanos()){alerted=true;return true}
   return false
  }
 }

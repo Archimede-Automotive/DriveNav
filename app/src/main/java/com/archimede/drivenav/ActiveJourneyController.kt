@@ -96,10 +96,11 @@ internal class ActiveJourneyController(
   }
   val raw=t.maneuver(matched)
   val maneuver=raw?.let{it.copy(hint=it.hint.copy(highway=if(exitIndex==it.hint.index)exit else null))}
-  if(request.voiceEnabled&&!reminderPending&&!voice.busy){
-   val currentGuidance=guidance
-   currentGuidance.candidate(maneuver,fix.speed)?.let{prompt->voice.speak(prompt.text,request.volume,onCompleted={if(guidance===currentGuidance)currentGuidance.mark(prompt)})}
-  }
+  val currentGuidance=guidance
+  val prompt=if(request.voiceEnabled&&!reminderPending&&!voice.busy)currentGuidance.candidate(maneuver,fix.speed)else null
+  fun speakPrompt(){if(prompt!=null&&!voice.busy)voice.speak(prompt.text,request.volume,onCompleted={if(guidance===currentGuidance)currentGuidance.mark(prompt)})}
+  // Near maneuvers retain priority; advance prompts yield to mature speed warnings.
+  if(prompt?.stage==2)speakPrompt()
   val limit=t.limit(matched)
   val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
   if(store.speedWarning()&&!reminderPending){
@@ -107,9 +108,11 @@ internal class ActiveJourneyController(
    val volume=store.speedAlertVolume()
    val mode=store.speedAlertMode()
    if(warning.observe(limit,warningSpeed,fix.elapsedNanos,approximate,voice.canWarn(mode,volume))){
-    if(!voice.warn(mode,limit?.approximate==true,volume))warning.retryUnspoken()
+    val currentWarning=warning
+    if(!voice.warn(mode,limit?.approximate==true,volume,onFailed={if(warning===currentWarning)currentWarning.retryUnspoken()}))currentWarning.retryUnspoken()
    }
   }else warning=SpeedWarning()
+  if(prompt?.stage!=2)speakPrompt()
  }
  fun reroute(){
   val startNanos=SystemClock.elapsedRealtimeNanos()
