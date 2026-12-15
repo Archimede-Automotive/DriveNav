@@ -17,5 +17,22 @@ public class DriveNavHintsTest {
   assertEquals(1,DriveNavHints.read(t).size());DriveNavHints.Hint result=DriveNavHints.read(t).get(0);
   assertEquals("ROUNDABOUT",result.kind);assertEquals(0,result.exit);assertEquals(1,result.index);assertEquals(3,result.endIndex);
  }
+ private MessageData road(float angle,int mask,int prio){
+  MessageData m=new MessageData();m.wayKeyValues="highway=residential";m.turnangle=angle;m.classifiermask=mask;m.priorityclassifier=prio;return m;
+ }
+ private VoiceHint bend(){
+  VoiceHint h=new VoiceHint();h.indexInTrack=2;h.oldWay=road(0,16,10);h.goodWay=road(70,16,10);h.addBadWay(road(0,16,10));return h;
+ }
+ @Test public void onlyKnownWrongWayAlternativesProveNoChoice(){
+  VoiceHint h=bend();assertEquals(2,DriveNavHints.continuityIndex(h));assertFalse(DriveNavHints.noDrivableChoice(h));
+  h.badWays.get(0).classifiermask|=1;assertTrue(DriveNavHints.noDrivableChoice(h));
+ }
+ @Test public void realForkOrRampOrUturnNeverSuppressed(){
+  VoiceHint h=bend();h.badWays.get(0).turnangle=60;assertEquals(-1,DriveNavHints.continuityIndex(h));
+  h=bend();h.goodWay.classifiermask|=8;assertEquals(-1,DriveNavHints.continuityIndex(h));
+  h=bend();h.goodWay.turnangle=175;assertEquals(-1,DriveNavHints.continuityIndex(h));
+  h=bend();h.oldWay.classifiermask|=4;assertEquals(-1,DriveNavHints.continuityIndex(h));
+  h=bend();h.goodWay.wayKeyValues=null;assertEquals(-1,DriveNavHints.continuityIndex(h));
+ }
  @Test public void missingHintsReturnEmpty(){assertTrue(DriveNavHints.read(new OsmTrack()).isEmpty());}
 }

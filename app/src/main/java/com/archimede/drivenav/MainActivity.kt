@@ -169,6 +169,7 @@ class MainActivity:ComponentActivity(){
  var localCameraProgress by remember{mutableFloatStateOf(0f)}
  var localCameraMessage by remember{mutableStateOf<String?>(null)}
  LaunchedEffect(localCameraRevision){
+  RouteContinuityArchive.prepare(context)
   localCameraReady=withContext(Dispatchers.IO){runCatching{LocalCameraArchive.summary(LocalCameraDownload.directory(context))!=null}.getOrDefault(false)}
   localSignalReady=withContext(Dispatchers.IO){
    OfflineAreaCatalog.packs.filter{it.kind==OfflinePackKind.SIGNALS}.filter{pack->

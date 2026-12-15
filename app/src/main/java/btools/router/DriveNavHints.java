@@ -15,6 +15,46 @@ public final class DriveNavHints {
       this.index=index; this.endIndex=endIndex; this.exit=exit; this.kind=kind; this.clockwise=clockwise;
     }
   }
+  /** Raw hint, before angle aggregation. Return an index only for a normal,
+   * well-described road bend, never a roundabout, link, exit or U-turn.
+   * Class and priority alone are not road identity. */
+  public static int continuityIndex(VoiceHint h) {
+    if (h == null || h.cmd != 0 || h.indexInTrack <= 0 ||
+        h.oldWay == null || h.goodWay == null || h.oldWay == h.goodWay ||
+        h.oldWay.wayKeyValues == null || h.goodWay.wayKeyValues == null ||
+        h.oldWay.isRoundabout() || h.goodWay.isRoundabout() ||
+        h.oldWay.isLinktType() || h.goodWay.isLinktType() ||
+        !h.oldWay.isGoodForCars() || !h.goodWay.isGoodForCars() ||
+        h.oldWay.getPrio() != h.goodWay.getPrio() ||
+        h.badWays == null || h.badWays.isEmpty() || h.hasGiveWay()) return -1;
+    float angle=h.goodWay.turnangle;
+    if (!Float.isFinite(angle) || Math.abs(angle)<20f || Math.abs(angle)>=135f) return -1;
+    String in=tag(h.oldWay.wayKeyValues,"highway"),out=tag(h.goodWay.wayKeyValues,"highway");
+    if (in==null || !in.equals(out) || in.endsWith("_link")) return -1;
+    for (MessageData other:h.badWays) {
+      if (other==null) return -1;
+      if (other.isBadOneway()) continue;
+      // A real fork or ramp can require a choice even with the same street name.
+      if (other.isLinktType() || other.isRoundabout() ||
+          !Float.isFinite(other.turnangle) || Math.abs(other.turnangle-angle)<25f)
+        return -1;
+    }
+    return h.indexInTrack;
+  }
+  private static String tag(String raw,String key) {
+    if (raw==null) return null;
+    String prefix=key+"=";
+    for(String t:raw.split(" ")) if(t.startsWith(prefix)&&t.length()>prefix.length())
+      return t.substring(prefix.length());
+    return null;
+  }
+  /** An independently useful fallback: the engine reports only wrong-way
+   * alternatives, so there is no drivable choice. Never infer identity from class. */
+  public static boolean noDrivableChoice(VoiceHint h) {
+    if (continuityIndex(h)<0) return false;
+    for(MessageData other:h.badWays) if(!other.isBadOneway()) return false;
+    return true;
+  }
   /** Incoming link metadata; keep segment indices aligned with route points. */
   public static List<String> linkTags(OsmTrack track){
     List<String> result=new ArrayList<>();

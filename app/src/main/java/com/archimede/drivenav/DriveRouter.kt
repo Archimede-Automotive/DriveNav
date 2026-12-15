@@ -33,6 +33,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
   return dir
  }
  fun warm(prefs:RoutePrefs,short:Boolean){
+  RouteContinuityArchive.prepare(context)
   executor.execute{runCatching{
    val rc=RoutingContext().apply{localFunction=profile(prepareDir(),prefs,short).absolutePath;memoryclass=64}
    try{ProfileCache.parseProfile(rc)}finally{ProfileCache.releaseProfile(rc)}
@@ -58,6 +59,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
   if(!file.isFile||file.readText()!=p)file.writeText(p);return file
  }
  suspend fun calculate(tree:Uri,from:RoutePoint,to:RoutePoint,prefs:RoutePrefs,onUpdate:(RouteBatch)->Unit={},single:Boolean=false,shortOnly:Boolean=false,reference:RawRouteReference?=null,heading:Int?=null,requireFree:Boolean=false):RouteBatch=suspendCancellableCoroutine{cont->
+  RouteContinuityArchive.prepare(context)
   val queuedAt=SystemClock.elapsedRealtime()
   val active=AtomicReference<RoutingEngine?>(null)
   cont.invokeOnCancellation{active.get()?.terminate()}
@@ -65,6 +67,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
    if(!cont.isActive)return@execute
    val workerAt=SystemClock.elapsedRealtime()
    var setupMs=0L;var engineMs=0L;var reused=false;var fallback=false;var failure:RouteFailure?=null
+   val roadContinuity=RouteContinuityArchive.open(context)
    val result=try{
     val root=store.managedRoot(tree) ?: error("Installa la libreria esistente nelle impostazioni: il motore usa i segmenti senza duplicarli.")
     val segments=File(root,"routing")
@@ -80,6 +83,9 @@ internal class DriveRouter(private val context:Context,private val store:Library
      if(!cont.isActive)return
      val rc=RoutingContext().apply{
       localFunction=profile(dir,p,short).absolutePath;memoryclass=64;setAlternativeIdx(alternative)
+      driveNavContinuation=java.util.function.BiPredicate { track,hint ->
+       cont.isActive&&(DriveNavHints.noDrivableChoice(hint)||roadContinuity?.proven(track,hint)==true)
+      }
       if(single&&forceHeading&&heading!=null&&heading in 0..359){startDirection=heading;forceUseStartDirection=true}
       if(raw!=null)driveNavRawTrack=raw.track
      }
@@ -131,6 +137,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
    }catch(e:Exception){RouteBatch(emptyList(),if(e is IllegalStateException || e is IllegalArgumentException)e.message?.takeIf{it.startsWith("Installa")||it.startsWith("Segmento")||it.startsWith("Partenza")} ?: "Calcolo non riuscito. Controlla libreria e preferenze." else "Calcolo non riuscito. Controlla libreria e preferenze.")}
    catch(_:OutOfMemoryError){RouteBatch(emptyList(),"Memoria insufficiente per il calcolo")}
    catch(_:LinkageError){RouteBatch(emptyList(),"Motore di calcolo non disponibile")}
+   finally{roadContinuity?.close()}
    val timing=RoutingTiming(workerAt-queuedAt,setupMs,engineMs,SystemClock.elapsedRealtime()-queuedAt,reused,fallback,failure)
    if(cont.isActive)cont.resumeWith(Result.success(result.copy(timing=timing)))
   }

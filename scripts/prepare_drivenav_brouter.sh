@@ -9,6 +9,7 @@ git -C "$tmp" fetch --no-tags --depth=1 https://github.com/abrensch/brouter.git 
 git -C "$tmp" checkout -q --detach FETCH_HEAD
 test "$(git -C "$tmp" rev-parse HEAD)" = "$rev"
 python3 scripts/patch_brouter_objective.py "$tmp"
+python3 scripts/patch_brouter_continuity.py "$tmp"
 mkdir -p "$tmp/classes" app/libs app/src/main/assets/brouter
 find "$tmp"/brouter-{core,mapaccess,util,codec,expressions}/src/main/java -name '*.java' -print > "$tmp/sources"
 javac --release 11 -encoding UTF-8 -d "$tmp/classes" @"$tmp/sources"
