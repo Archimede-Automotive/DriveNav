@@ -80,19 +80,13 @@ private val categories=listOf(
  var prepProgress by remember{mutableFloatStateOf(0f)}
  var prepError by remember{mutableStateOf<String?>(null)}
  var prepJob by remember{mutableStateOf<Job?>(null)}
- var resolved by remember{mutableStateOf<DestinationInput?>(null)}
- var resolving by remember{mutableStateOf(false)}
- var resolveJob by remember{mutableStateOf<Job?>(null)}
- var linkError by remember{mutableStateOf<String?>(null)}
  var consent by remember{mutableStateOf(DestinationParser.parse(initial) is DestinationInput.ShortLink)}
  var voiceConsent by remember{mutableStateOf(false)}
- var placeReference by remember{mutableStateOf<GooglePlaceReference?>(null)}
- var showPlacePage by remember{mutableStateOf(false)}
  val q=query.trim()
- val parsed=remember(q,resolved){resolved?:DestinationParser.parse(q)}
+ val parsed=remember(q){DestinationParser.parse(q)}
  fun clearFocus(){keyboard?.hide();focus.clearFocus()}
  fun updateQuery(value:String){
-  resolveJob?.cancel();resolving=false;resolved=null;linkError=null;notice=null;category=null;categoryOrigin=null;placeReference=null;showPlacePage=false
+  notice=null;category=null;categoryOrigin=null;consent=false
   query=value.take(4096);results=emptyList();error=null;expanded=true
  }
  fun close(){clearFocus();onClose()}
@@ -214,7 +208,7 @@ private val categories=listOf(
       Text("OFFLINE",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
      }
     }
-    if(busy||resolving)LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(top=4.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
      notice?.let{item{Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.primary)}}
      if(parsed is DestinationInput.ShortLink&&q.isNotBlank()){

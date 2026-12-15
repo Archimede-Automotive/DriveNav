@@ -379,7 +379,7 @@ class MainActivity:ComponentActivity(){
            modifier=Modifier.fillMaxWidth().heightIn(min=64.dp).clickable{settingsPage=id})
           HorizontalDivider()
          }
-         if(localCameraBusy)Text("Download in corso · "+(localCameraProgress*100).toInt()+"%")
+         if(localCameraBusy)Text("Operazione archivio in corso")
          Text("Internet solo per scaricare gli archivi. Configura da fermo.",style=MaterialTheme.typography.bodySmall)
         }
         "offline"->{
@@ -531,8 +531,8 @@ class MainActivity:ComponentActivity(){
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
       Text("DriveNav · Fiesta Night "+remember(context){runCatching{context.packageManager.getPackageInfo(context.packageName,0).versionName}.getOrNull().orEmpty()},style=MaterialTheme.typography.titleMedium)
       Text("Navigazione offline con ricerca universale, guida vocale locale e ricalcolo. I link abbreviati non vengono aperti in rete; usa coordinate, indirizzi o link completi. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
-
         }
+        else->Unit
        }
       }
      }

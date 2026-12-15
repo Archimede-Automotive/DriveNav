@@ -34,5 +34,15 @@ public class DriveNavHintsTest {
   h=bend();h.oldWay.classifiermask|=4;assertEquals(-1,DriveNavHints.continuityIndex(h));
   h=bend();h.goodWay.wayKeyValues=null;assertEquals(-1,DriveNavHints.continuityIndex(h));
  }
+ @Test public void provenBendIsSkippedBeforeAngleAggregation(){
+  VoiceHint original=bend();
+  VoiceHintProcessor processor=new VoiceHintProcessor(40,true,VoiceHintList.TRANS_MODE_CAR);
+  assertFalse(processor.process(java.util.Collections.singletonList(original)).isEmpty());
+  VoiceHint proven=bend();proven.driveNavProvenContinuation=true;proven.turnAngleConsumed=true;
+  assertTrue(processor.process(java.util.Collections.singletonList(proven)).isEmpty());
+  VoiceHint actual=bend();actual.indexInTrack=1;
+  proven=bend();proven.driveNavProvenContinuation=true;proven.turnAngleConsumed=true;
+  assertTrue(processor.process(java.util.Arrays.asList(proven,actual)).contains(actual));
+ }
  @Test public void missingHintsReturnEmpty(){assertTrue(DriveNavHints.read(new OsmTrack()).isEmpty());}
 }
