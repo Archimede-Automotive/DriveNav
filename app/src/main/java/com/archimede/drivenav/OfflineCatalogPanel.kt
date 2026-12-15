@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
  }
  Text(selected.name,style=MaterialTheme.typography.titleMedium)
  val packs=OfflineAreaCatalog.forArea(selected.id)
- OfflinePackKind.entries.forEach{kind->
+ OfflinePackKind.entries.filter{it!=OfflinePackKind.MAP}.forEach{kind->
   val pack=packs.firstOrNull{it.kind==kind}
   val installed=when(kind){
    OfflinePackKind.CAMERAS->selected==OfflineAreaCatalog.world&&cameraInstalled
@@ -46,5 +46,5 @@ import androidx.compose.ui.unit.dp
    Button(enabled=allowed&&!busy,onClick={onRoadDownload(limits)},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(if(roadInstalled)"Riscarica limiti" else "Scarica limiti")}
   }
  }
- Text("La disponibilità dipende dagli archivi pubblicati. Il suggerimento automatico GPS sarà attivato dopo verifica dei confini offline.",style=MaterialTheme.typography.bodySmall)
+ Text("Le mappe Italia si scaricano nella scheda sopra. Le altre mappe regionali e internazionali non sono ancora disponibili. Gli archivi stradali dipendono dalla copertura pubblicata.",style=MaterialTheme.typography.bodySmall)
 }

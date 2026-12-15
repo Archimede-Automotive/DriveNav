@@ -2,7 +2,7 @@ name: Android CI
 on:
   push:
     branches: [main, feature/offline-privacy-20261210, road-feedback-ci-20261210, release/0.3.16-road-feedback, fix/maps-share-resolution-20261210, fix/maps-poi-20261210, release/0.3.17-maps-poi, feature/shared-road-shadow-20261211, feature/fast-rerouting-20261211, feature/fast-rerouting-audio-20261211, release/0.3.18-integrated-road, feature/free-drive-alerts-20261211, release/0.3.19-free-drive, feature/toll-evidence-20261211, release/0.3.20-central-road, feature/viewport-points-20261211, feature/road-diagnostics-reroute-20261211, feature/standalone-offline-20261214]
-    paths: ['app/**','*.gradle.kts','gradle.properties','scripts/patch_brouter_objective.py','.github/workflows/android.yml']
+    paths: ['app/**','*.gradle.kts','gradle.properties','scripts/patch_brouter_objective.py','scripts/patch_brouter_continuity.py','scripts/prepare_drivenav_brouter.sh','.github/workflows/android.yml']
   pull_request:
     branches: [main, 'feature/0.3.13-smart-navigation', 'feature/offline-privacy-20261210']
     types: [opened, synchronize, reopened]
@@ -59,6 +59,11 @@ jobs:
           if grep -E 'uses-permission:.*(ACCESS_BACKGROUND_LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
           for permission in INTERNET ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION; do grep -F "android.permission.$permission" "$RUNNER_TEMP/permissions.txt"; done
           if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.(ACCESS_(FINE|COARSE)_LOCATION|FOREGROUND_SERVICE_LOCATION)"; then exit 1; fi
+      - name: Verify standalone UI and runtime wiring
+        if: github.ref == 'refs/heads/feature/standalone-offline-20261214'
+        run: |
+          set -euo pipefail
+          python3 scripts/check_standalone_runtime.py
       - name: Check release version without overwriting
         id: release_check
         if: >-

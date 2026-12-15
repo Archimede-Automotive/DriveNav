@@ -16,6 +16,14 @@ internal object RouteChoices {
    val free=valid.filter{!it.paid&&it.tagsComplete}.minWithOrNull(compareBy<RouteCandidate>{it.preview.seconds}.thenBy{it.preview.metres})
    if(free!=null && out.none{same(it.route,free)})out.add(RouteChoice("Senza pedaggi segnalati",free))
   }
+  // Fill up to three distinct useful routes, including alternatives when the time
+  // and distance winners coincide. Do not offer a slower, longer paid detour
+  // when both winners are free. The fastest/shortest among all results stay first.
+  for(candidate in valid.sortedWith(compareBy<RouteCandidate>{it.preview.seconds}.thenBy{it.preview.metres})){
+   if(out.size>=3)break
+   if(candidate.paid&&out.none{it.route.paid})continue
+   if(out.none{same(it.route,candidate)})out.add(RouteChoice("Alternativa",candidate))
+  }
   return out
  }
  /** Conservative dedup: remove only differences in vertex sampling of essentially

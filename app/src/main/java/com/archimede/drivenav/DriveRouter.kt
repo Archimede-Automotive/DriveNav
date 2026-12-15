@@ -95,9 +95,9 @@ internal class DriveRouter(private val context:Context,private val store:Library
      val engineStart=SystemClock.elapsedRealtime()
      val timedOut=java.util.concurrent.atomic.AtomicBoolean(false)
      // Fast attempt is externally bounded even when upstream resets its own timer.
-     val timer=if(raw!=null)watchdog.schedule({timedOut.set(true);e.terminate()},8L,TimeUnit.SECONDS)else null
+     val timer=when{raw!=null->watchdog.schedule({timedOut.set(true);e.terminate()},8L,TimeUnit.SECONDS);alternative>0->watchdog.schedule({timedOut.set(true);e.terminate()},15L,TimeUnit.SECONDS);else->null}
      try{
-      e.doRun(if(raw!=null)6_000L else 30_000L)
+      e.doRun(if(raw!=null)6_000L else if(alternative>0)12_000L else 30_000L)
       val t=e.foundTrack
       if(!cont.isActive||timedOut.get()||e.errorMessage!=null||t==null||t.nodes.size !in 2..200_000||t.distance<=0||t.totalSeconds<=0){partial=true;failure=if(timedOut.get())RouteFailure.TIMEOUT else RoutingModels.classify(e.errorMessage);return}
       val route=t.nodes.map{RoutePoint(it.iLat/1e6-90.0,it.iLon/1e6-180.0)}
@@ -131,6 +131,11 @@ internal class DriveRouter(private val context:Context,private val store:Library
      if(cont.isActive&&candidates.isNotEmpty())onUpdate(RouteBatch(RouteChoices.select(candidates,true),partial=true))
      // Do not spend another 30s if the natural choices already include a verified free route.
      if(!prefs.toll&&candidates.any{it.paid}&&candidates.none{!it.paid&&it.tagsComplete})run(false,prefs.copy(toll=true))
+     if(cont.isActive&&candidates.isNotEmpty())onUpdate(RouteBatch(RouteChoices.select(candidates,true),partial=true))
+     // Bounded diversity search: retain baseline winners, never run extra alternatives during reroute.
+     if(cont.isActive&&candidates.isNotEmpty())run(false,prefs,alternative=1)
+     if(cont.isActive&&candidates.isNotEmpty())onUpdate(RouteBatch(RouteChoices.select(candidates,true),partial=true))
+     if(cont.isActive&&candidates.isNotEmpty()&&RouteChoices.select(candidates).size<3)run(true,prefs,alternative=1)
     }
     val choices=RouteChoices.select(candidates,partial||single)
     RouteBatch(choices,if(choices.isEmpty())"Nessun itinerario disponibile con questi filtri. Controlla copertura e preferenze." else null,partial)

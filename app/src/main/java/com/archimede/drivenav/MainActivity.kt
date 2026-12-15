@@ -372,7 +372,7 @@ class MainActivity:ComponentActivity(){
            Text("Italia · Mappe e navigazione",style=MaterialTheme.typography.titleMedium)
            val installed=connected&&store.isManaged(selected)
            Text(if(installed)"Mappe installate nella memoria dell’app" else "Pacchetto Italia disponibile")
-           Text("Mappe Italia, itinerari e ricerca locale (dettagli Nord Italia). Download 2,70 GB. Occorre spazio anche per la verifica e l’installazione.")
+           Text("Mappe Italia, itinerari e ricerca locale (dettagli Nord Italia). Download 2,70 GB. Occorrono circa 5 GB liberi per la verifica e l’installazione.")
            if(!installed)Button(onClick={downloadItaly()},enabled=!importing&&!verifying&&!localCameraBusy&&!routeFollowing&&!routeBusy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Scarica Italia")}
            else Text("Le mappe già installate restano attive. Nessun nuovo download necessario.",style=MaterialTheme.typography.bodySmall)
            if(importing){
