@@ -23,6 +23,25 @@ class OfflineDownloadPolicyTest {
    try{spec.copy(url=url);fail("Accepted "+url)}catch(_:IllegalArgumentException){}
   }
  }
+ @Test fun publicReleaseRedirectsAreRestricted(){
+  val release=spec.copy(url=ReleaseRedirectPolicy.PREFIX+"data-test/pack.gz")
+  val current=java.net.URI(release.url)
+  val cdn="https://release-assets.githubusercontent.com/asset?signature=temporary"
+  assertEquals(cdn,ReleaseRedirectPolicy.next(release,current,302,cdn,0).toString())
+  for(bad in listOf("http://release-assets.githubusercontent.com/asset","https://evil.example/asset","https://release-assets.githubusercontent.com.evil.example/asset","https://user@release-assets.githubusercontent.com/asset","https://release-assets.githubusercontent.com:8443/asset","https://release-assets.githubusercontent.com/asset#fragment","/relative")){
+   try{ReleaseRedirectPolicy.next(release,current,302,bad,0);fail("Unsafe redirect accepted")}catch(_:IllegalArgumentException){}
+  }
+  try{ReleaseRedirectPolicy.next(spec,java.net.URI(spec.url),302,cdn,0);fail("Non-release redirect accepted")}catch(_:IllegalArgumentException){}
+  try{ReleaseRedirectPolicy.next(release,current,302,cdn,3);fail("Excessive redirect accepted")}catch(_:IllegalArgumentException){}
+ }
+ @Test fun pinnedLocalLimitsCatalog(){
+  val archive=LocalRoadArchiveCatalog.archives.single()
+  assertEquals("nord-est",archive.region)
+  assertEquals(362628232L,archive.compressedBytes)
+  assertEquals(957931520L,archive.expandedBytes)
+  assertEquals(archive.compressedSha256,archive.parts.single().sha256)
+  assertTrue(archive.parts.single().url.startsWith(ReleaseRedirectPolicy.PREFIX))
+ }
  @Test fun interruptionStopsVerification(){
   var calls=0
   try{OfflineDownloadPolicy.copyVerified(spec,data.inputStream(),ByteArrayOutputStream(),{if(++calls==2)throw IllegalStateException("cancelled")});fail("Accepted cancelled transfer")}

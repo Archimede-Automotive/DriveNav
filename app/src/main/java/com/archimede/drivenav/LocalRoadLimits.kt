@@ -28,7 +28,20 @@ internal data class LocalRoadArchiveSpec(
 }
 internal object LocalRoadArchiveCatalog{
  // Add entries only after the actual source, archive and anonymous downloads have been verified.
- val archives:List<LocalRoadArchiveSpec> = emptyList()
+ val archives:List<LocalRoadArchiveSpec> = listOf(
+  LocalRoadArchiveSpec(
+   region="nord-est",
+   sourceSha256="ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37",
+   expandedSha256="cb85a1a2680ee1600b85023d3edf4f2d802e4f9903ec6db1def32843d38348a9",
+   expandedBytes=957931520L,
+   compressedSha256="079765f292fed73cdedc593cc3741557b50c908436858b4fc9616e95e5e2bc3e",
+   compressedBytes=362628232L,
+   parts=listOf(OfflineDownloadSpec(
+    ReleaseRedirectPolicy.PREFIX+"data-limits-it-nord-est-20261213/DriveRoad-nord-est-v2-pilot.sqlite.gz",
+    362628232L,"079765f292fed73cdedc593cc3741557b50c908436858b4fc9616e95e5e2bc3e"
+   ))
+  )
+ )
 }
 internal object LocalRoadLimits{
  fun directory(context:Context,spec:LocalRoadArchiveSpec)=File(File(context.noBackupFilesDir,"road-limits-local"),spec.region)

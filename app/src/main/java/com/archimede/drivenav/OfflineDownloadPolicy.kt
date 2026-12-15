@@ -32,3 +32,18 @@ internal object OfflineDownloadPolicy{
   require(hash==spec.sha256){"Checksum archivio non corrispondente"}
  }
 }
+
+/** Redirects are allowed only from our pinned public GitHub release assets.
+ * Signed CDN query strings are ephemeral; never log or persist them. */
+internal object ReleaseRedirectPolicy{
+ const val PREFIX="https://github.com/Archimede-Automotive/DriveNav/releases/download/"
+ private val cdn=setOf("release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com")
+ fun next(spec:OfflineDownloadSpec,current:URI,status:Int,location:String?,redirects:Int):URI{
+  require(spec.url.startsWith(PREFIX)&&redirects in 0..2&&status in setOf(301,302,303,307,308))
+  require(!location.isNullOrBlank())
+  val target=current.resolve(URI(location))
+  require(target.scheme=="https"&&target.host in cdn&&target.rawUserInfo==null&&target.rawFragment==null&&target.port in setOf(-1,443))
+  require(target!=current)
+  return target
+ }
+}
