@@ -1,7 +1,6 @@
 package btools.router;
 
 import java.io.File;
-import java.util.Arrays;
 
 /** Actual RoutingEngine over locally generated synthetic RD5, both objectives. */
 public final class DirectionGraphCheck {
@@ -22,7 +21,7 @@ public final class DirectionGraphCheck {
       OsmTrack t=e.foundTrack;
       if(t==null||e.getErrorMessage()!=null)throw new AssertionError("Missing route "+tags[i]+" reversed="+reversed+" "+e.getErrorMessage());
       double highest=0;
-      for(OsmPathElement n:t.nodes)highest=Math.max(highest,n.ilat/1e6-90.0-y);
+      for(OsmPathElement n:t.nodes)highest=Math.max(highest,n.getILat()/1e6-90.0-y);
       boolean detour=highest>.002;
       System.out.printf("DIRECTION_GRAPH shortest=%s tag=%s reversed=%s expectedDetour=%s actualDetour=%s distance=%d%n",shortest,tags[i],reversed,forbidden,detour,t.distance);
       if(detour!=forbidden)throw new AssertionError("Wrong path direction");
