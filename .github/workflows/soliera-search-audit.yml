@@ -1,0 +1,26 @@
+name: Offline Soliera search snapshot audit
+on:
+  push:
+    branches: [audit/soliera-search-20261215]
+    paths: ['scripts/audit_soliera_snapshot.py','.github/workflows/soliera-search-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify pinned offline search data and spelling variants
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/soliera-audit"
+          mkdir -p "$work"
+          trap 'rm -rf "$work"' EXIT
+          gh release download data-IT-47306287174 --pattern 'DriveNav-Italia-01-di-02.zip' --pattern manifest-library.json --dir "$work"
+          printf '%s  %s\n' ba2a09cadccdd874cbba87175c28b6ee6268d7c3a74df219418bd8479397a420 "$work/DriveNav-Italia-01-di-02.zip" | sha256sum -c -
+          python3 scripts/audit_soliera_snapshot.py "$work/DriveNav-Italia-01-di-02.zip" "$work/manifest-library.json" "$work"
