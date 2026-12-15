@@ -60,6 +60,16 @@ internal data class ItalianAddressQuery(val street:String,val civic:String?,val 
     }else return null
    }
    if(!road.containsMatchIn(SearchPolicy.normalize(street)))return null
+   // A comma after the street is also allowed before a combined
+   // house-number + municipality field. A five-digit leading token is
+   // reserved for CAP unless the civic was explicitly separated by commas.
+   if(civic==null&&parts.isNotEmpty()){
+    val leading=Regex("^([0-9]{1,6}(?:[a-z]|/[a-z0-9]{1,6})?)\\s+(.+)$",RegexOption.IGNORE_CASE).matchEntire(town)
+    if(leading!=null&&!leading.groupValues[1].matches(Regex("\\d{5}"))){
+     civic=leading.groupValues[1].lowercase(Locale.ROOT)
+     town=leading.groupValues[2].trim()
+    }
+   }
    town=town.replace(Regex("\\s+(Italia|Italy)$",RegexOption.IGNORE_CASE),"").trim()
    val cap=Regex("^(\\d{5})\\s+").find(town)?.groupValues?.get(1)
    if(cap!=null)town=town.removePrefix(cap).trim()

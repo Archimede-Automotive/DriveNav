@@ -39,6 +39,32 @@ class ItalianAddressQueryTest{
    assertNull(a.qualify(item.copy(context="Carpi"),null,true))
   }
  }
+ @Test fun punctuationMatrixPreservesStreetCivicAndTown(){
+  val forms=listOf(
+   "%s 12 Soliera","%s 12, Soliera","%s, 12 Soliera","%s, 12, Soliera",
+   "%s,12,Soliera","%s,12 Soliera","%s, 12 41019 Soliera MO",
+   "%s 12, 41019 Soliera MO","%s, 12, 41019 Soliera MO")
+  for(street in listOf("Via IV Novembre","Via 4 Novembre","Via Quattro Novembre"))
+   for(form in forms){
+    val query=form.format(street)
+    val a=ItalianAddressQuery.parse(query)!!
+    assertEquals(query,"12",a.civic)
+    assertEquals(query,"soliera",SearchPolicy.normalize(a.locality))
+    assertEquals(query,"via 4 novembre",a.streetTerm)
+    assertTrue(query,a.expressions(true,false).any{SearchPolicy.normalize(it)=="via quattro novembre 12 soliera"})
+    assertNotNull(query,a.qualify(CityResult("Via Quattro Novembre 12","Soliera",44.7,10.9,"ADDRESS"),null,true))
+    assertNull(query,a.qualify(CityResult("Via Quattro Novembre 13","Soliera",44.7,10.9,"ADDRESS"),null,true))
+   }
+ }
+ @Test fun splitCivicDoesNotConsumePostalCodeOrDate(){
+  val a=ItalianAddressQuery.parse("Via XXV Aprile, 7/B San Possidonio")!!
+  assertEquals("7/b",a.civic);assertEquals("San Possidonio",a.locality)
+  assertEquals("via 25 aprile",a.streetTerm)
+  val b=ItalianAddressQuery.parse("Via Roma, 41019 Soliera MO")!!
+  assertNull(b.civic);assertEquals("41019",b.postcode);assertEquals("Soliera",b.locality)
+  val c=ItalianAddressQuery.parse("Via Roma, 12 41019 Soliera MO")!!
+  assertEquals("12",c.civic);assertEquals("41019",c.postcode)
+ }
  @Test fun streetOnlyWithOrWithoutComma(){
   for(query in listOf("via IV Novembre, Soliera","via IV Novembre Soliera")){
    val a=ItalianAddressQuery.parse(query)!!
