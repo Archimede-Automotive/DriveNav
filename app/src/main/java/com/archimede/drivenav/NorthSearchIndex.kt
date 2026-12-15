@@ -83,17 +83,18 @@ internal class NorthSearchIndex(context:Context,private val store:LibraryStore,p
   val streets=mutableListOf<CityResult>()
   // Scoped queries first. The unscoped fallback is allowed only with a unique
   // offline locality anchor and remains explicitly unverified when context is missing.
-  for(civic in listOf(true,false)){
+  for(civic in if(address.civic==null)listOf(false)else listOf(true,false)){
    val target=if(civic)exact else streets
-   for(term in address.expressions(civic)){
+   for(term in address.expressions(civic,allowUnscoped=anchor!=null)){
     currentCoroutineContext().ensureActive()
-    if(term==address.expressions(civic).last()&&anchor==null)continue
     val candidates=search(term,anchor,SearchFilter.ADDRESSES)
     candidates.mapNotNullTo(target){address.qualify(it,anchor,civic)}
+    // A verified civic in the requested locality needs no wider search.
+    if(civic&&exact.any{!it.context.contains("Località da verificare")})
+     return exact.filterNot{it.context.contains("Località da verificare")}.distinctBy{it.id}.take(40)
    }
-   if(civic&&exact.any{!it.context.contains("Località da verificare")})return exact.distinctBy{it.id}.take(40)
   }
-  return (exact+streets).distinctBy{it.id}.take(40)
+  return (exact+streets).distinctBy{it.id}.sortedWith(compareBy<CityResult>{it.context.contains("Località da verificare")}.thenBy{if(it.kind=="STREET"&&address.civic==null)0 else 1}).take(40)
  }
  suspend fun search(q:String,origin:RoutePoint?,filter:SearchFilter):List<CityResult>{
   if(!ready()||filter==SearchFilter.CITIES||SearchPolicy.normalize(q).length<2)return emptyList()

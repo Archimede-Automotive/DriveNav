@@ -1,5 +1,6 @@
 """Check the real public download, never credentials, before signing 0.3.25."""
 import hashlib, json, pathlib, subprocess, tempfile, zipfile
+from urllib.parse import urlsplit
 
 BASE = "https://github.com/Archimede-Automotive/DriveNav/releases/download/data-IT-47306287174/"
 ASSETS = [
@@ -22,9 +23,12 @@ def download(folder, spec):
     path=folder/name
     host=subprocess.check_output(["curl","--fail","--silent","--show-error","--location",
         "--proto","=https","--proto-redir","=https","--max-redirs","3","--connect-timeout","15",
-        "--max-time","1200","--retry","1","--output",str(path),"--write-out","%{url.host}",BASE+name],
+        "--max-time","1200","--retry","1","--output",str(path),"--write-out","%{url_effective}",BASE+name],
         text=True).strip()
-    assert host in {"release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com"}, host
+    # GitHub can serve small release assets directly from the exact origin URL.
+    # Keep the exact size/hash checks; do not accept arbitrary github.com pages.
+    final=urlsplit(host)
+    assert final.scheme=="https" and (host==BASE+name or final.hostname in {"release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com"}), final.hostname
     with path.open("rb") as f:
         assert hash_stream(f)==(size,sha), name
     print("Verified anonymous asset:",name,size,sha,flush=True)
