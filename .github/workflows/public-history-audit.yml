@@ -1,0 +1,65 @@
+name: Public repository history security audit
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['.github/workflows/public-history-audit.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  audit:
+    if: github.repository == 'Archimede-Automotive/DriveNav' && github.ref == 'refs/heads/feature/standalone-offline-20261214' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Scan advertised Git history without credentials or raw findings
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          export GIT_TERMINAL_PROMPT=0
+          export GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_CONFIG_SYSTEM=/dev/null
+          git -c credential.helper= clone --mirror https://github.com/Archimede-Automotive/DriveNav.git "$temp/repo.git" >"$temp/clone.log" 2>&1 || { echo "::error::Public clone failed"; exit 1; }
+          git -C "$temp/repo.git" show-ref --verify --quiet refs/heads/feature/standalone-offline-20261214
+          git -C "$temp/repo.git" cat-file -e "$GITHUB_SHA^{commit}"
+          echo "Advertised refs: $(git -C "$temp/repo.git" for-each-ref --format='%(refname)' | wc -l)"
+          echo "Reachable commits: $(git -C "$temp/repo.git" rev-list --all --count)"
+          GOBIN="$temp/bin" GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org go install github.com/zricethezav/gitleaks/v8@v8.24.2 >"$temp/tool.log" 2>&1 || { echo "::error::Pinned scanner installation failed"; exit 1; }
+          "$temp/bin/gitleaks" version
+          printf '[extend]\nuseDefault = true\n' > "$temp/scan.toml"
+          touch "$temp/empty.ignore"
+          set +e
+          "$temp/bin/gitleaks" git --config "$temp/scan.toml" --gitleaks-ignore-path "$temp/empty.ignore" --ignore-gitleaks-allow --log-opts="--all --full-history" --redact=100 --no-banner --exit-code 23 --report-format json --report-path "$temp/report.json" "$temp/repo.git" >"$temp/scan.log" 2>&1
+          rc=$?
+          set -e
+          if [[ "$rc" != 0 && "$rc" != 23 ]]; then echo "::error::Scanner failed; result unknown"; exit 1; fi
+          python3 - "$temp" "$rc" <<'PY'
+          import json, pathlib, re, subprocess, sys
+          root=pathlib.Path(sys.argv[1])
+          rc=int(sys.argv[2])
+          report=root/"report.json"
+          if not report.is_file(): raise SystemExit("Missing scanner report")
+          findings=json.loads(report.read_text()) or []
+          if not isinstance(findings,list): raise SystemExit("Invalid scanner report")
+          if (rc==23)!=bool(findings): raise SystemExit("Inconsistent scanner status")
+          # Never publish matches, values, filenames, commit messages or the report.
+          from collections import Counter
+          rules=Counter(f.get("RuleID","unknown") for f in findings)
+          for rule,count in sorted(rules.items()):
+              if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",rule): rule="other"
+              print("Rule:",rule,"count:",count)
+          names=subprocess.check_output(["git","-C",str(root/"repo.git"),"log","--all","--full-history","--format=","--name-only","-z"],stderr=subprocess.DEVNULL).split(b"\0")
+          suspicious=set()
+          for raw in names:
+              path=raw.strip().decode("utf-8","replace")
+              name=path.rsplit("/",1)[-1].lower()
+              if re.fullmatch(r"(?:id_rsa|id_ed25519|rclone\.conf|\.env(?:\..*)?|credentials[^/]*|.*\.(?:p12|pfx|jks|keystore|pem|key))",name):
+                  suspicious.add(path)
+          print("Secret pattern findings:",len(findings))
+          print("Potential sensitive historical file paths:",len(suspicious))
+          if findings or suspicious: raise SystemExit("Manual private review required; no sensitive details published")
+          print("PASS: advertised Git history pattern scan; not proof of absence of secrets.")
+          print("Excluded: old Actions logs, unreachable objects, private forks, release asset contents and native security alerts.")
+          PY
