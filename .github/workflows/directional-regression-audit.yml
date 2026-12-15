@@ -1,0 +1,46 @@
+name: Offline directional regression audit
+on:
+  push:
+    branches: [audit/directional-regression-20261215]
+    paths: ['scripts/audit_directional_regression.py','app/src/test/java/com/archimede/drivenav/PublishedRd5DirectionalRegressionTest.kt','.github/workflows/directional-regression-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Check sampled OSM directions against published RD5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/cortile"
+          mkdir -p "$work/italy"
+          trap 'rm -rf "$work"' EXIT
+          gh release download data-limits-it-nord-est-20261213 --pattern 'DriveRoad-nord-est-v2-pilot.sqlite.gz' --dir "$work"
+          printf '%s  %s\n' 079765f292fed73cdedc593cc3741557b50c908436858b4fc9616e95e5e2bc3e "$work/DriveRoad-nord-est-v2-pilot.sqlite.gz" | sha256sum -c -
+          gzip -dc "$work/DriveRoad-nord-est-v2-pilot.sqlite.gz" > "$work/roads.sqlite"
+          printf '%s  %s\n' cb85a1a2680ee1600b85023d3edf4f2d802e4f9903ec6db1def32843d38348a9 "$work/roads.sqlite" | sha256sum -c -
+          python3 scripts/audit_directional_regression.py "$work/roads.sqlite" "$work/fixtures.tsv"
+          rm "$work/roads.sqlite" "$work/DriveRoad-nord-est-v2-pilot.sqlite.gz"
+          gh release download data-IT-47306287174 --pattern 'DriveNav-Italia-*.zip' --pattern manifest-library.json --dir "$work/italy"
+          (cd "$work/italy"; printf '%s\n' 'ba2a09cadccdd874cbba87175c28b6ee6268d7c3a74df219418bd8479397a420  DriveNav-Italia-01-di-02.zip' 'e9d4d380cd96aa4eeee7e797a7fce6aeace080f35c24caa22068dba1658cd54a  DriveNav-Italia-02-di-02.zip' '74177b5b59267f525ba3c05854ea91bc981d3b57b3bd7a2b085a3f22621b7101  manifest-library.json' | sha256sum -c -)
+          bash scripts/prepare_drivenav_brouter.sh
+          python3 scripts/prepare_toll_audit.py "$work/italy" "$work/rd5"
+          export DRIVENAV_AUDIT_RD5="$work/rd5" DRIVENAV_AUDIT_PROFILES="$work/profiles" DRIVENAV_ONEWAY_FIXTURES="$work/fixtures.tsv"
+          gradle :app:testDebugUnitTest --tests '*PublishedRd5DirectionalRegressionTest' --no-daemon --info
+          python3 -c 'import pathlib; import xml.etree.ElementTree as ET; p=list(pathlib.Path("app/build/test-results/testDebugUnitTest").glob("*PublishedRd5DirectionalRegressionTest.xml")); assert len(p)==1; print(ET.parse(p[0]).getroot().findtext("system-out"))'
