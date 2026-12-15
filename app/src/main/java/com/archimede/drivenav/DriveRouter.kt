@@ -69,7 +69,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
    var setupMs=0L;var engineMs=0L;var reused=false;var fallback=false;var failure:RouteFailure?=null
    val roadContinuity=RouteContinuityArchive.open(context)
    val result=try{
-    val root=store.managedRoot(tree) ?: error("Installa la libreria esistente nelle impostazioni: il motore usa i segmenti senza duplicarli.")
+    val root=store.managedRoot(tree) ?: error("Installa le mappe da Mappe e dati offline: il motore usa i segmenti senza duplicarli.")
     val segments=File(root,"routing")
     require(from.valid()&&to.valid()&&from!=to){"Partenza e destinazione non valide"}
     for(point in listOf(from,to)){

@@ -14,13 +14,6 @@ internal class ActiveJourneyController(
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
  private val monitor=NavigationGps.monitor(app)
  private val voice=OfflineVoice(app)
- private var sharedRoad:com.archimede.roadshared.SharedRoadProbe?=null
- private val sharedFixes=linkedMapOf<Long,GpsFix>()
- private var centralSample:FreeDriveLimitSample?=null
- private var centralWarning=SpeedWarning()
- private var lastCentralWarningFix=0L
- private var lastGpsReject:Pair<Long?,String>?=null
- private fun clearCentral(){centralSample=null;state.centralLimit.value=null;centralWarning=SpeedWarning();lastCentralWarningFix=0L}
  private val roadFixes=RoadFixWindow()
  private var closed=false
  private var active=true
@@ -38,41 +31,7 @@ internal class ActiveJourneyController(
  private var reminderPending=request.reminder
  private fun selected()=state.routes.value.getOrNull(state.chosen.intValue)?.route?.preview
  fun start(){
-  state.sharedRoadStats.value=com.archimede.roadshared.SharedRoadStats()
-  clearCentral()
   monitor.claim(this,true)
-  scope.launch{
-   while(active){
-    // Use current real GPS even while route matching or rerouting is pending.
-    // RD5 comparison is optional and only comes from the same matched fix.
-    val rawFix=monitor.reading.fix
-    val progress=state.routeProgress.value
-    val legacy=if(rawFix!=null&&progress?.elapsedNanos==rawFix.elapsedNanos&&
-      state.progressState.value==ProgressState.ON_ROUTE&&state.trackedPreview===selected()&&!state.routeBusy.value)
-      tracker?.limit(progress)?.kmh else null
-    sharedSample(rawFix,legacy)
-    if(store.centralRoadLimits()){
-     val now=SystemClock.elapsedRealtimeNanos()
-     val latest=FreeDriveLimitPolicy.eligible(rawFix,now)
-     val accepted=FreeDriveLimitPolicy.current(centralSample,latest,now)
-     state.centralLimit.value=accepted?.limit
-     if(latest==null){clearCentral()}
-     // A new GPS fix can arrive before its IPC reply. No stale limit is shown or used;
-     // retain only debounce evidence until a valid reply or an explicit invalidation.
-     else if(accepted!=null&&accepted.fix.elapsedNanos>lastCentralWarningFix){
-      lastCentralWarningFix=accepted.fix.elapsedNanos
-      val a=SpeedAdvisoryPolicy.freshSpeed(accepted.fix,now)
-      val b=SpeedAdvisoryPolicy.freshSpeed(latest,now)
-      val speed=if(a!=null&&b!=null)minOf(a,b)else null
-      val mode=store.speedAlertMode();val volume=store.speedAlertVolume()
-      if(!reminderPending&&centralWarning.observe(accepted.limit,speed,lastCentralWarningFix,store.approximateSpeedWarning(),voice.canWarn(mode,volume))){
-       if(!voice.warn(mode,accepted.limit.approximate,volume))centralWarning.retryUnspoken()
-      }
-     }
-    }else clearCentral()
-    delay(150)
-   }
-  }
   state.rerouteTiming.value=null
   state.routes.value.getOrNull(state.chosen.intValue)?.route?.let{choice->DriveRouter(app,store).warm(choice.reference?.prefs?:request.prefs,choice.origin=="distance")}
   if(reminderPending)scope.launch{
@@ -99,31 +58,6 @@ internal class ActiveJourneyController(
   if(active&&route===preview&&index!=null&&tracker?.maneuver(state.routeProgress.value)?.hint?.index==index){
    exitIndex=index;exit=value
   }
- }
- private fun sharedSample(fix:GpsFix?,legacy:Int?){
-  if(!store.sharedRoadTest()&&!store.centralRoadLimits()){sharedRoad?.close();sharedRoad=null;sharedFixes.clear();lastGpsReject=null;clearCentral();return}
-  val probe=sharedRoad?:com.archimede.roadshared.SharedRoadProbe(app){a,b,c,d->state.sharedRoadStats.value=state.sharedRoadStats.value.add(a,b,c,d)}.also{p->
-   sharedRoad=p
-   p.onUnknownReason={reason->state.sharedRoadStats.value=state.sharedRoadStats.value.addReason(reason)}
-   p.onOwnLimit={kmh,elapsed,origin->
-    val f=elapsed?.let{sharedFixes[it]}
-    val limit=kmh?.let{FreeDriveLimitPolicy.fromOrigin(it,origin)}
-    centralSample=if(f!=null&&limit!=null&&active&&store.centralRoadLimits())FreeDriveLimitSample(f,limit)else null
-    if(centralSample==null)clearCentral()
-   }
-  }
-  val reason=FreeDriveLimitPolicy.rejectionReason(fix,SystemClock.elapsedRealtimeNanos())
-  val f=fix?.takeIf{reason==null}
-  if(f==null){
-   val rejected=fix?.elapsedNanos to (reason?:"GPS_MISSING")
-   if(lastGpsReject!=rejected){state.sharedRoadStats.value=state.sharedRoadStats.value.addReason(rejected.second);lastGpsReject=rejected}
-   sharedFixes.clear();clearCentral();probe.offer(null,null);return
-  }
-  lastGpsReject=null
-  val elapsed=f.elapsedNanos/1000000L
-  sharedFixes[elapsed]=f
-  while(sharedFixes.size>8)sharedFixes.remove(sharedFixes.keys.first())
-  probe.offer(com.archimede.roadshared.SharedRoadFix(f.lat,f.lon,f.accuracy.toDouble(),elapsed,f.bearing?.toDouble(),f.speed?.toDouble()),legacy)
  }
  private suspend fun process(fix:GpsFix?){
   roadFixes.offer(fix,SystemClock.elapsedRealtimeNanos())
@@ -168,7 +102,7 @@ internal class ActiveJourneyController(
   }
   val limit=t.limit(matched)
   val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
-  if(!store.centralRoadLimits()&&store.speedWarning()&&!reminderPending){
+  if(store.speedWarning()&&!reminderPending){
    val approximate=store.approximateSpeedWarning()
    val volume=store.speedAlertVolume()
    val mode=store.speedAlertMode()
@@ -245,7 +179,7 @@ internal class ActiveJourneyController(
  }
  private fun arrive(near:Boolean){
   if(!active)return
-  active=false;clearCentral();sharedFixes.clear();roadFixes.clear();sharedRoad?.close();sharedRoad=null;monitor.release(this);state.endJourney()
+  active=false;roadFixes.clear();monitor.release(this);state.endJourney()
   val title=if(near)"Sei arrivato!" else "Fine del percorso"
   val text=if(near)"Sei arrivato a destinazione." else "Sei arrivato al termine del percorso, vicino alla destinazione."
   state.arrivalNotice.value=ArrivalNotice(title,request.target.name,SystemClock.elapsedRealtime()+5000L)
@@ -255,6 +189,6 @@ internal class ActiveJourneyController(
    finish()
   }
  }
- fun end(){if(closed)return;active=false;clearCentral();state.endJourney();state.arrivalNotice.value=null;finish()}
- fun close(){if(closed)return;closed=true;active=false;clearCentral();sharedFixes.clear();roadFixes.clear();scope.cancel();sharedRoad?.close();sharedRoad=null;monitor.release(this);voice.close()}
+ fun end(){if(closed)return;active=false;state.endJourney();state.arrivalNotice.value=null;finish()}
+ fun close(){if(closed)return;closed=true;active=false;roadFixes.clear();scope.cancel();monitor.release(this);voice.close()}
 }

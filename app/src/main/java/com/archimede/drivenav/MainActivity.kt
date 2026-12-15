@@ -140,10 +140,6 @@ class MainActivity:ComponentActivity(){
  var speedAlertMode by remember{mutableStateOf(store.speedAlertMode())}
  var speedAlertVolume by remember{mutableFloatStateOf(store.speedAlertVolume())}
  var visualSpeedWarning by remember{mutableStateOf(store.visualSpeedWarning())}
- var roadDiagnostics by remember{mutableStateOf<List<String>>(emptyList())}
- var roadDiagnosticBusy by remember{mutableStateOf(false)}
- var sharedRoadTest by remember{mutableStateOf(store.sharedRoadTest())}
-  var centralRoadLimits by remember{mutableStateOf(store.centralRoadLimits())}
  var freeDriveLimits by remember{mutableStateOf(store.freeDriveLimits())}
  var cameraMapPoints by remember{mutableStateOf(store.cameraMapPoints())}
  var signalMapPoints by remember{mutableStateOf(store.signalMapPoints())}
@@ -228,12 +224,9 @@ class MainActivity:ComponentActivity(){
   }
  }
  val showRoadPoints=screen=="map"&&!searchOpen&&!inPip
- val legacySignals=signalMapPoints&&localSignalReady.isEmpty()
- val legacyCameraPoints=rememberCameraCandidates(viewport,(cameraMapPoints&&!localCameraReady||legacySignals)&&showRoadPoints)
-  .let{CameraCandidatePolicy.visible(it,cameraMapPoints&&!localCameraReady,legacySignals)}
  val localCameraPoints=rememberLocalCameraPoints(viewport,localCameraReady&&cameraMapPoints&&showRoadPoints,localCameraRevision)
  val localSignalPoints=rememberLocalSignalPoints(viewport,localSignalReady.isNotEmpty()&&signalMapPoints&&showRoadPoints,localCameraRevision)
- val cameraPoints=legacyCameraPoints+localCameraPoints+localSignalPoints
+ val cameraPoints=localCameraPoints+localSignalPoints
  val activePreview=if(routeFollowing)routes.getOrNull(chosen)?.route?.preview else null
  var routeProgress by session.routeProgress
  var progressState by session.progressState
@@ -244,9 +237,8 @@ class MainActivity:ComponentActivity(){
  val localRoadReady=remember(localCameraRevision){LocalRoadLimits.hasArchive(context)}
  val freeDriveActive=freeDriveLimits&&gpsEnabled&&gpsPermission&&!routeFollowing&&screen=="map"&&!searchOpen&&!inPip
  val localFreeLimit=rememberLocalFreeDriveLimit(gps,freeDriveActive&&localRoadReady,localCameraRevision,voice,speedAlertMode,speedAlertVolume,approximateSpeedWarning)
- val legacyFreeLimit=rememberFreeDriveLimit(gps,freeDriveActive&&!localRoadReady,voice,speedAlertMode,speedAlertVolume,approximateSpeedWarning)
- val freeLimit=if(localRoadReady)localFreeLimit else legacyFreeLimit
- val roadLimit=if(!routeFollowing)freeLimit else if(centralRoadLimits)session.centralLimit.value else if(progressState==ProgressState.ON_ROUTE&&!routeBusy&&session.trackedPreview===activePreview&&SpeedAdvisoryPolicy.currentMatch(gps.fix,routeProgress?.elapsedNanos,android.os.SystemClock.elapsedRealtimeNanos()))tracker?.limit(routeProgress)else null
+ val freeLimit=localFreeLimit
+ val roadLimit=if(!routeFollowing)freeLimit else if(progressState==ProgressState.ON_ROUTE&&!routeBusy&&session.trackedPreview===activePreview&&SpeedAdvisoryPolicy.currentMatch(gps.fix,routeProgress?.elapsedNanos,android.os.SystemClock.elapsedRealtimeNanos()))tracker?.limit(routeProgress)else null
  LaunchedEffect(routeFollowing,following,overview,gestureTick,gestureActive,screen,endDialog,showDrivingControls){
   if(routeFollowing&&!gestureActive&&screen=="map"&&!endDialog&&(showDrivingControls||!following||overview)){
    delay(10_000L);showDrivingControls=false;overview=false;if(!following&&gpsEnabled){following=true;recenter++}
@@ -308,30 +300,22 @@ class MainActivity:ComponentActivity(){
  var importJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
  var showCredit by rememberSaveable{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(6500);showCredit=false}
- fun importLibrary(source:android.net.Uri,zip:Boolean){
-  if(importing || verifying)return
-  importing=true;importProgress=0f;importMessage="Preparazione libreria…"
+ fun downloadItaly(){
+  if(importing||verifying||localCameraBusy||routeFollowing||routeBusy)return
+  importing=true;importProgress=0f;importMessage="Preparazione download Italia…"
   importJob=scope.launch{
    try{
-    val installer=LibraryInstaller(context,store)
     val root=withContext(Dispatchers.IO){
-     val progress:(String,Float)->Unit={label,value->importMessage=label;importProgress=value}
-     if(zip)installer.fromZip(source,progress) else installer.fromFolder(source,progress)
+     LibraryInstaller(context,store).fromPublishedItaly{label,value->importMessage=label;importProgress=value}
     }
-    uri=store.activateManaged(root);revision++;importMessage="Libreria installata e verificata. Prova mappa e ricerca in modalità aereo prima di rimuovere i file originali."
-   }catch(e:CancellationException){importMessage="Importazione annullata. Dati precedenti conservati.";throw e}
-   catch(e:Exception){importMessage="Importazione non riuscita: "+(e.message?.take(160)?:"controlla spazio e pacchetto")+". Dati precedenti conservati."}
+    uri=store.activateManaged(root);revision++;importMessage="Mappe Italia installate e verificate. Provale in modalità aereo."
+   }catch(e:CancellationException){importMessage="Download annullato. Dati precedenti conservati.";throw e}
+   catch(e:Exception){importMessage="Download non riuscito: "+(e.message?.take(160)?:"controlla spazio e connessione")+". Dati precedenti conservati."}
    finally{importing=false}
   }
  }
- val zipPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){file->if(file!=null)importLibrary(file,true)}
  val solar=rememberSolarSchedule(gps.fix,gpsEnabled)
  val dark=SolarTheme.dark(theme,solar.now,solar.day,isSystemInDarkTheme())
- val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){ selected ->
-  if(selected!=null){
-   runCatching{store.select(selected)}.onSuccess{uri=selected;revision++;error=null;target=null;camera=null}.onFailure{error="Accesso persistente non disponibile. Riprova con una cartella locale."}
-  }
- }
  LaunchedEffect(uri,revision){
   val libraryKey=uri?.toString()
   if(session.libraryKey!=libraryKey || revision!=0){clearRoute();target=null;camera=null}
@@ -365,7 +349,7 @@ class MainActivity:ComponentActivity(){
       Triple("display","Visualizzazione mappa","Orientamento, GPS e tema"),
       Triple("voice","Voce e suoni","Guida vocale e volume"),
       Triple("alerts","Avvisi stradali","Limiti, autovelox e semafori"),
-      Triple("advanced","Avanzate","Recupero libreria e diagnostica"),
+      Triple("advanced","Avanzate","Integrità degli archivi e diagnostica"),
       Triple("info","Informazioni","Versione e licenze"))
      TopAppBar(title={Text(pages.firstOrNull{it.first==settingsPage}?.second?:"Impostazioni")},
       navigationIcon={TextButton(onClick={if(settingsPage=="root")screen="map" else settingsPage="root"},enabled=!importing,modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
@@ -384,12 +368,18 @@ class MainActivity:ComponentActivity(){
         }
         "offline"->{
          Card(Modifier.fillMaxWidth()){
-          Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-           Text("Mappe e navigazione",style=MaterialTheme.typography.titleMedium)
-           Text(if(connected)"Libreria cartografica collegata" else "Libreria cartografica non disponibile")
-           Text("Il download automatico delle mappe non è ancora disponibile. Conserva le mappe già installate.")
-           if(!connected || (selected!=null&&!store.isManaged(selected)))
-            TextButton(onClick={settingsPage="advanced"}){Text("Recupera libreria esistente")}
+          Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+           Text("Italia · Mappe e navigazione",style=MaterialTheme.typography.titleMedium)
+           val installed=connected&&store.isManaged(selected)
+           Text(if(installed)"Mappe installate nella memoria dell’app" else "Pacchetto Italia disponibile")
+           Text("Mappe Italia, itinerari e ricerca locale (dettagli Nord Italia). Download 2,70 GB. Occorre spazio anche per la verifica e l’installazione.")
+           if(!installed)Button(onClick={downloadItaly()},enabled=!importing&&!verifying&&!localCameraBusy&&!routeFollowing&&!routeBusy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Scarica Italia")}
+           else Text("Le mappe già installate restano attive. Nessun nuovo download necessario.",style=MaterialTheme.typography.bodySmall)
+           if(importing){
+            if(importProgress<0f)LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator(progress={importProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
+            TextButton(onClick={importJob?.cancel()}){Text("Annulla download")}
+           }
+           importMessage?.let{Text(it)}
           }
          }
       OfflineCatalogPanel(localCameraReady,localSignalReady,localCameraBusy,!routeFollowing&&!routeBusy&&!importing&&!verifying,{downloadRoadPack(it)},{deleteRoadPack(it)},localRoadReady,{downloadLocalLimits(it)})
@@ -440,38 +430,15 @@ class MainActivity:ComponentActivity(){
        Text("Indipendente dalla voce delle manovre. Il volume generale non viene modificato.",style=MaterialTheme.typography.bodySmall)
       ListItem(headlineContent={Text("Avvisi per limiti indicativi")},supportingContent={Text("Se disattivato, i limiti indicativi non generano avvisi visivi o sonori. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
       Text("Limiti non indicativi: oltre il limite per almeno 1 s. Limiti indicativi: oltre +3 km/h per almeno 3 s, se abilitati. Non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
-       ListItem(headlineContent={Text("Limiti in guida libera")},supportingContent={Text(if(localRoadReady)"Fonte autonoma DriveNav. Nessun limite in caso di dati incerti." else "Archivio autonomo non installato. Compatibilità temporanea con DriveRoad; nessun limite in caso di dati incerti.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
-       ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Usa l'archivio privato DriveNav se installato; altrimenti fonte legacy DriveRoad. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
+       ListItem(headlineContent={Text("Limiti in guida libera")},supportingContent={Text(if(localRoadReady)"Fonte autonoma DriveNav. Nessun limite in caso di dati incerti." else "Scarica l’archivio limiti da Mappe e dati offline. Senza dati verificati il limite non viene mostrato.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
+       ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Richiede l’archivio autovelox scaricato. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
        Text("Scarica o elimina gli archivi in Mappe e dati offline.",style=MaterialTheme.typography.bodySmall)
-       ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Usa archivi DriveNav se installati; altrimenti fonte legacy DriveRoad. Non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
+       ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Richiede l’archivio semafori scaricato. Non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
 
          TextButton(onClick={settingsPage="offline"}){Text("Gestisci archivi offline")}
         }
         "advanced"->{
-         Text("Funzioni di recupero e compatibilità temporanea. Non necessarie per gli archivi scaricabili.")
-      Text("Libreria cartografica",style=MaterialTheme.typography.titleLarge)
-      Card(Modifier.fillMaxWidth()){
-       Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Text(status?.label ?: if(uri==null)"Nessuna cartella selezionata" else "Lettura cartella…",style=MaterialTheme.typography.titleMedium)
-        Text(uri?.let{store.readablePath(it)} ?: "Collega la cartella DriveNav estratta sul dispositivo.")
-        if(connected)Text("Collegata · Accesso in lettura")
-        Button(onClick={picker.launch(uri?.takeUnless{store.isManaged(it)})},enabled=!verifying&&!importing,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(uri==null)"Collega cartella" else "Cambia cartella")}
-        OutlinedButton(onClick={revision++},enabled=uri!=null&&!busy&&!verifying&&!importing,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Aggiorna libreria")}
-       }
-      }
-      Text("Installazione offline",style=MaterialTheme.typography.titleLarge)
-      if(connected && selected!=null && !store.isManaged(selected)){
-       Text("Importa i dati già presenti senza riscaricarli. La mappa privata già verificata viene riutilizzata se possibile. Serve spazio temporaneo per i file mancanti.")
-       Button(onClick={importLibrary(selected,false)},enabled=!importing&&!verifying,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Installa libreria esistente")}
-      }
-      OutlinedButton(onClick={zipPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},enabled=!importing&&!verifying,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Importa ZIP da Drive o file")}
-      Text("Scegli il pacchetto Italia completo dal selettore Android. La libreria viene conservata nella memoria privata dell'app; non è inclusa nell'APK. Non eliminare la sorgente fino a verifica offline.",style=MaterialTheme.typography.bodySmall)
-      if(importing){
-       if(importProgress<0f)LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator(progress={importProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
-       TextButton(onClick={importJob?.cancel()}){Text("Annulla importazione")}
-      }
-      importMessage?.let{Text(it)}
-      if(store.isManaged(selected))Text("Libreria privata attiva. Non cancellare i dati dell'app; conserva un backup esterno o su Drive.",color=MaterialTheme.colorScheme.primary)
+         Text("Verifica dei dati offline. Nessuna cartella da scegliere.")
       if(connected && selected!=null){
        OutlinedButton(enabled=!verifying&&!importing,onClick={
         verifying=true;verifyProgress=0f;verifyText="Verifica manifest…"
@@ -502,30 +469,8 @@ class MainActivity:ComponentActivity(){
        val info=status?.folders?.firstOrNull{it.name==folder}
        ListItem(headlineContent={Text(labels[folder] ?: folder)},supportingContent={Text(when{info==null->"Da configurare";folder=="voices"->"Supporto futuro";!info.present->"Cartella non rilevata";else->"${info.files} file candidati"+if(info.limited)" · scansione limitata" else ""})})
       }
-      Text("Conteggi per nome ed estensione. Il checksum confronta il manifest locale, non prova autenticità o copertura.",style=MaterialTheme.typography.bodySmall)
-
-         HorizontalDivider()
-         Text("Compatibilità DriveRoad (legacy)",style=MaterialTheme.typography.titleLarge)
-       ListItem(headlineContent={Text("Limiti centralizzati DriveRoad in navigazione")},supportingContent={Text("Stessa fonte del cruscotto. Richiede servizio limiti e archivio attivo in DriveRoad. Se disattivi l'opzione, usa i limiti RD5. Dati incerti: nessun limite e nessun avviso.")},trailingContent={Switch(centralRoadLimits,{centralRoadLimits=it;store.setCentralRoadLimits(it);session.centralLimit.value=null})})
-       ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Statistiche di confronto con RD5. Non cambia la fonte operativa selezionata.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
-      if(sharedRoadTest){
-       Text(session.sharedRoadStats.value.summary(),style=MaterialTheme.typography.bodySmall)
-       session.sharedRoadStats.value.reasonSummary().takeIf{it.isNotEmpty()}?.let{Text("Motivi delle risposte senza limite e GPS scartati · "+it,style=MaterialTheme.typography.bodySmall)}
-      }
-      OutlinedButton(enabled=!roadDiagnosticBusy&&!routeBusy,onClick={scope.launch{
-       roadDiagnosticBusy=true
-       try{roadDiagnostics=com.archimede.roadshared.RoadConnectionDiagnostics.run(context)}finally{roadDiagnosticBusy=false}
-      }},modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text(if(roadDiagnosticBusy)"Verifica in corso…" else "Verifica comunicazione DriveRoad")}
-      roadDiagnostics.forEach{Text(it,style=MaterialTheme.typography.bodyMedium)}
-      Text("Test locale senza GPS. Archivi selezionati non equivalgono a integrità verificata.",style=MaterialTheme.typography.bodySmall)
+      Text("La verifica confronta i checksum con il manifest locale.",style=MaterialTheme.typography.bodySmall)
       session.rerouteTiming.value?.let{Text("Ultimo ricalcolo · "+it.summary(),style=MaterialTheme.typography.bodySmall)}
-      OutlinedButton(enabled=!routeFollowing&&!routeBusy,onClick={
-       try{
-        context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).setClassName("com.archimede.driveroad","com.archimede.driveroad.manager.ManagerActivity").addCategory(android.content.Intent.CATEGORY_LAUNCHER))
-       }catch(_:Exception){android.widget.Toast.makeText(context,"DriveRoad non disponibile",android.widget.Toast.LENGTH_SHORT).show()}
-      }){Text("Apri DriveRoad")}
-      Text("Segnalazioni personali da fermo. Nessun dato del percorso inviato; disponibile fuori dalla navigazione attiva.",style=MaterialTheme.typography.bodySmall)
-
         }
         "info"->{
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
