@@ -1,0 +1,79 @@
+name: Deterministic direction and source inventory
+on:
+  push:
+    branches: [audit/deterministic-direction-20261215]
+    paths: ['scripts/direction-audit/**','.github/workflows/deterministic-direction.yml']
+permissions:
+  contents: read
+jobs:
+  source-inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inventory pinned source (no routing, no APK)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/cortile"
+          mkdir -p "$work"
+          trap 'rm -rf "$work"' EXIT
+          gh release download data-limits-it-nord-est-20261213 --pattern 'DriveRoad-nord-est-v2-pilot.sqlite.gz' --dir "$work"
+          printf '%s  %s\n' 079765f292fed73cdedc593cc3741557b50c908436858b4fc9616e95e5e2bc3e "$work/DriveRoad-nord-est-v2-pilot.sqlite.gz" | sha256sum -c -
+          gzip -dc "$work/DriveRoad-nord-est-v2-pilot.sqlite.gz" > "$work/roads.sqlite"
+          printf '%s  %s\n' cb85a1a2680ee1600b85023d3edf4f2d802e4f9903ec6db1def32843d38348a9 "$work/roads.sqlite" | sha256sum -c -
+          python3 scripts/direction-audit/inventory.py "$work/roads.sqlite"
+  deterministic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Actual pinned profile and patched path cost
+        run: |
+          set -euo pipefail
+          bash scripts/prepare_drivenav_brouter.sh
+          mkdir -p "$RUNNER_TEMP/direction/classes"
+          python3 scripts/direction-audit/profiles.py "$RUNNER_TEMP/direction/profiles"
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$RUNNER_TEMP/direction/classes" scripts/direction-audit/DirectionSectionCheck.java
+          java -cp "$RUNNER_TEMP/direction/classes:app/libs/brouter-core-pinned.jar" btools.router.DirectionSectionCheck "$RUNNER_TEMP/direction/profiles"
+      - name: Generate artificial RD5 using pinned map creator
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/direction"
+          rev=4d2639af77ea5ed9c30d3e400764eb6f9e8522da
+          git init -q "$w/upstream"
+          git -C "$w/upstream" fetch --no-tags --depth=1 https://github.com/abrensch/brouter.git "$rev"
+          git -C "$w/upstream" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$w/upstream" rev-parse HEAD)" = "$rev"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          python3 scripts/direction-audit/synthetic.py "$w/graph.osm"
+          osmium cat "$w/graph.osm" -o "$w/graph.pbf"
+          cat > "$w/pom.xml" <<'POM'
+          <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>local.audit</groupId><artifactId>direction</artifactId><version>1</version><dependencies><dependency><groupId>org.openstreetmap.osmosis</groupId><artifactId>osmosis-osm-binary</artifactId><version>0.48.3</version></dependency></dependencies></project>
+          POM
+          mvn -B -q -f "$w/pom.xml" org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory="$w/deps"
+          find "$w/upstream/brouter-map-creator/src/main/java" -name '*.java' -print > "$w/map-sources"
+          javac --release 11 -cp "app/libs/brouter-core-pinned.jar:$w/deps/*" -d "$w/classes" @"$w/map-sources"
+          cp="$w/classes:app/libs/brouter-core-pinned.jar:$w/deps/*"
+          p="$w/upstream/misc/profiles2"
+          mkdir -p "$w"/{nodes,ways,nodes55,ways55,unodes55,segments,elevation}
+          java -Xmx1g -DavoidMapPolling=true -cp "$cp" btools.mapcreator.OsmFastCutter "$p/lookups.dat" "$w/nodes" "$w/ways" "$w/nodes55" "$w/ways55" "$w/border.dat" "$w/rel.dat" "$w/res.dat" "$p/all.brf" "$p/trekking.brf" "$p/softaccess.brf" "$w/graph.pbf"
+          java -Xmx1g -cp "$cp" btools.mapcreator.PosUnifier "$w/nodes55" "$w/unodes55" "$w/border.dat" "$w/bordernodes.dat" "$w/elevation"
+          java -Xmx1g -cp "$cp" btools.mapcreator.WayLinker "$w/unodes55" "$w/ways55" "$w/bordernodes.dat" "$w/res.dat" "$p/lookups.dat" "$p/all.brf" "$w/segments" rd5
+          test -s "$w/segments/E0_N0.rd5"
+      - name: Calculate 12 routes over synthetic RD5
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/direction"
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/classes" scripts/direction-audit/DirectionGraphCheck.java
+          java -Xmx512m -cp "$w/classes:app/libs/brouter-core-pinned.jar" btools.router.DirectionGraphCheck "$w/segments" "$w/profiles"
