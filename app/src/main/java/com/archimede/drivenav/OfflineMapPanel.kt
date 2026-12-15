@@ -49,15 +49,10 @@ import kotlinx.coroutines.launch
 
 @Composable internal fun OfflineMapPanel(store:LibraryStore,tree:Uri,dark:Boolean,target:CityResult?,modifier:Modifier=Modifier,initialCamera:CameraPosition?=null,onCamera:(CameraPosition)->Unit={},gps:GpsReading=GpsReading(null,null,"GPS disattivato"),following:Boolean=false,recenter:Int=0,onLocate:()->Unit={},onGesture:()->Unit={},onGestureEnd:()->Unit={},onMapTap:()->Unit={},routes:List<RoutePreview> = emptyList(),chosenRoute:Int=0,routeFollowing:Boolean=false,headingUp:Boolean=true,autoZoom:Boolean=true,perspective:Boolean=false,onHeading:()->Unit={},onPerspective:()->Unit={},progress:RouteProgress?=null,showZoomButtons:Boolean=false,maneuver:ManeuverAhead?=null,overview:Boolean=false,progressState:ProgressState=ProgressState.WAITING,roadLimit:RoadLimit?=null,onHighwayExit:(HighwayExit?)->Unit={},miniMode:Boolean=false,speedAdvisory:SpeedAdvisory=SpeedAdvisory.NONE,cameraPoints:List<CameraCandidate> = emptyList(),onViewport:(MapViewport?)->Unit={}) {
  val context=LocalContext.current
- val scope=rememberCoroutineScope()
  var attempt by remember(tree){mutableIntStateOf(0)}
  var handle by remember(tree,attempt){mutableStateOf<MapHandle?>(null)}
  var error by remember(tree,attempt){mutableStateOf<MapAccessError?>(null)}
  var nativeFailed by remember(tree,attempt){mutableStateOf(false)}
- var copying by remember(tree){mutableStateOf(false)}
- var copyProgress by remember(tree){mutableFloatStateOf(0f)}
- var copyMessage by remember(tree){mutableStateOf<String?>(null)}
- var copyJob by remember(tree){mutableStateOf<kotlinx.coroutines.Job?>(null)}
  LaunchedEffect(tree,attempt){
   var owned:MapHandle?=null
   try {
@@ -76,21 +71,8 @@ import kotlinx.coroutines.launch
  else if(h==null)CircularProgressIndicator()
  else key(h){MapSurface(h,dark,target,Modifier.weight(1f).fillMaxWidth(),initialCamera,onCamera,gps,following,recenter,onLocate,onGesture,onGestureEnd,onMapTap,routes,chosenRoute,routeFollowing,headingUp,autoZoom,perspective,onHeading,onPerspective,progress,showZoomButtons,maneuver,overview,progressState,roadLimit,onHighwayExit,miniMode,speedAdvisory,cameraPoints,onViewport){nativeFailed=true}}
  if(failure?.offerCopy==true || (nativeFailed && h?.fd!=null)){
-  Text("La cartella originale resta intatta. Se Android blocca la lettura diretta, puoi creare una copia privata della sola mappa (circa 1–2 GB aggiuntivi). Nessun download, nessun permesso nuovo.",style=MaterialTheme.typography.bodySmall)
-  Button(enabled=!copying,onClick={
-   copying=true;copyProgress=0f;copyMessage=null
-   copyJob=scope.launch{
-    try{
-     withContext(Dispatchers.IO){MapHandle.prepareCopy(context,store,tree){copyProgress=it}}
-     copyMessage=null;attempt++
-    }catch(e:CancellationException){copyMessage="Copia annullata";throw e}
-     catch(_:Exception){copyMessage="Copia non riuscita: controlla spazio libero e integrità"}
-    finally{copying=false}
-   }
-  },modifier=Modifier.fillMaxWidth()){Text("Prepara copia locale (facoltativo)")}
+  Text("Mappa non disponibile. Controlla l’integrità dei dati o scarica le mappe da Mappe e dati offline.",style=MaterialTheme.typography.bodySmall)
  }
- if(copying){LinearProgressIndicator(progress={copyProgress},modifier=Modifier.fillMaxWidth());TextButton(onClick={copyJob?.cancel()}){Text("Annulla copia")}}
- copyMessage?.let{Text(it)}
  }
 }
 @Composable private fun MapSurface(handle:MapHandle,dark:Boolean,target:CityResult?,modifier:Modifier,initialCamera:CameraPosition?,onCamera:(CameraPosition)->Unit,gps:GpsReading,following:Boolean,recenter:Int,onLocate:()->Unit,onGesture:()->Unit,onGestureEnd:()->Unit,onMapTap:()->Unit,routes:List<RoutePreview>,chosenRoute:Int,routeFollowing:Boolean,headingUp:Boolean,autoZoom:Boolean,perspective:Boolean,onHeading:()->Unit,onPerspective:()->Unit,progress:RouteProgress?,showZoomButtons:Boolean,maneuver:ManeuverAhead?,overview:Boolean,progressState:ProgressState,roadLimit:RoadLimit?,onHighwayExit:(HighwayExit?)->Unit,miniMode:Boolean,speedAdvisory:SpeedAdvisory,cameraPoints:List<CameraCandidate>,onViewport:(MapViewport?)->Unit,onFailure:()->Unit){

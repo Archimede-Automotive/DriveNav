@@ -374,7 +374,10 @@ class MainActivity:ComponentActivity(){
            Text(if(installed)"Mappe installate nella memoria dell’app" else "Pacchetto Italia disponibile")
            Text("Mappe Italia, itinerari e ricerca locale (dettagli Nord Italia). Download 2,70 GB. Occorrono circa 5 GB liberi per la verifica e l’installazione.")
            if(!installed)Button(onClick={downloadItaly()},enabled=!importing&&!verifying&&!localCameraBusy&&!routeFollowing&&!routeBusy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Scarica Italia")}
-           else Text("Le mappe già installate restano attive. Nessun nuovo download necessario.",style=MaterialTheme.typography.bodySmall)
+           else {
+            Text("Le mappe già installate restano attive. Nessun nuovo download necessario.",style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick={downloadItaly()},enabled=!importing&&!verifying&&!localCameraBusy&&!routeFollowing&&!routeBusy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Riscarica Italia (2,70 GB)")}
+           }
            if(importing){
             if(importProgress<0f)LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator(progress={importProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())
             TextButton(onClick={importJob?.cancel()}){Text("Annulla download")}
