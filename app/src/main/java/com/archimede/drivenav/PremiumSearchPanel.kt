@@ -150,34 +150,9 @@ private val categories=listOf(
   }
  }
  if(consent)AlertDialog(
-  onDismissRequest={consent=false},title={Text("Aprire il link di Google Maps?")},
-  text={Text("Solo per questo collegamento DriveNav contatterà Google tramite HTTPS. Google riceverà il link e il tuo indirizzo IP. La posizione GPS e la navigazione non saranno trasmesse.")},
-  confirmButton={TextButton(onClick={
-   consent=false;val short=parsed as? DestinationInput.ShortLink
-   if(short!=null){
-    clearFocus();resolving=true;linkError=null
-    resolveJob=scope.launch{
-     try{
-      val result=withContext(Dispatchers.IO){MapsLinkResolver.resolve(short.url)}
-      when(result){
-       is MapsResolution.Found->{resolved=result.destination;if(result.destination is DestinationInput.Name)notice="Google ha fornito un nome, non coordinate esatte. Verifica il risultato offline prima di partire."}
-       is MapsResolution.Failure->linkError=result.reason
-       is MapsResolution.NeedsPlacePage->{placeReference=result.reference;linkError="Google ha fornito un ID del luogo, ma non le coordinate. Completa l'identificazione."}
-      }
-     }catch(e:CancellationException){throw e}
-      catch(_:java.net.UnknownHostException){linkError="Impossibile raggiungere Google. Controlla Internet e riprova."}
-     catch(_:java.net.SocketTimeoutException){linkError="Google non ha risposto in tempo. Riprova."}
-     catch(_:javax.net.ssl.SSLException){linkError="Connessione HTTPS non riuscita. Controlla data, ora e rete."}
-     catch(_:Exception){linkError="Connessione a Google non riuscita. Usa il link completo o le coordinate."}
-     finally{resolving=false}
-    }
-   }
-  }){Text("Risolvi link")}},dismissButton={TextButton(onClick={consent=false}){Text("Annulla")}})
- if(showPlacePage)placeReference?.let{reference->
-  GooglePlacePageDialog(reference,{point->
-   showPlacePage=false;placeReference=null;linkError=null;resolved=point
-  },{showPlacePage=false})
- }
+  onDismissRequest={consent=false},title={Text("Link abbreviato non disponibile offline")},
+  text={Text("DriveNav non contatta Google. Copia un indirizzo, le coordinate o un link completo che contenga la destinazione.")},
+  confirmButton={TextButton(onClick={consent=false}){Text("OK")}})
  if(voiceConsent)AlertDialog(onDismissRequest={voiceConsent=false},title={Text("Ricerca vocale")},
   text={Text("La ricerca vocale sarà disponibile quando il motore locale sarà verificato. Nessun audio viene inviato a servizi esterni. Puoi digitare o incollare la destinazione.")},
   confirmButton={TextButton(onClick={voiceConsent=false}){Text("OK")}})
@@ -236,7 +211,7 @@ private val categories=listOf(
        Spacer(Modifier.width(6.dp));Text("Incolla link / coordinate",maxLines=1,overflow=TextOverflow.Ellipsis)
       }
       Spacer(Modifier.weight(1f))
-      Text(if(parsed is DestinationInput.ShortLink)"LINK · INTERNET" else "OFFLINE",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
+      Text("OFFLINE",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
      }
     }
     if(busy||resolving)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -245,10 +220,8 @@ private val categories=listOf(
      if(parsed is DestinationInput.ShortLink&&q.isNotBlank()){
       item{
        Text("Link Google Maps ricevuto",fontWeight=FontWeight.SemiBold)
-       Text("Per identificare il luogo serve una breve connessione. L'itinerario rimane offline.",style=MaterialTheme.typography.bodySmall)
-       Button(onClick={consent=true},enabled=!resolving,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text(if(resolving)"Risoluzione in corso…" else "Identifica destinazione")}
-       linkError?.let{Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
-       if(placeReference!=null)OutlinedButton(onClick={showPlacePage=true},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("Completa identificazione del luogo")}
+       Text("Il link abbreviato richiede Internet. DriveNav usa la rete soltanto per scaricare dati: incolla le coordinate, un indirizzo o un link completo.",style=MaterialTheme.typography.bodySmall)
+       TextButton(onClick={consent=true}){Text("Come usare il link offline")}
       }
      }
 

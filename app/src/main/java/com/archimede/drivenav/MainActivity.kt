@@ -96,6 +96,8 @@ class MainActivity:ComponentActivity(){
  var error by remember{mutableStateOf<String?>(null)}
  var theme by remember{mutableStateOf(store.theme())}
  var screen by rememberSaveable{mutableStateOf("map")}
+ var settingsPage by rememberSaveable{mutableStateOf("root")}
+ LaunchedEffect(screen){if(screen!="settings")settingsPage="root"}
  var searchOpen by rememberSaveable{mutableStateOf(false)}
  var searchInitial by rememberSaveable{mutableStateOf("")}
  var searchSerial by rememberSaveable{mutableIntStateOf(0)}
@@ -346,7 +348,7 @@ class MainActivity:ComponentActivity(){
    screen="map";searchInitial=incomingShare;searchSerial++;searchOpen=true;consumeShare()
   }
  }
- BackHandler(searchOpen||screen!="map"||routeFollowing||routeBusy){if(!importing){if(searchOpen){searchOpen=false;searchInitial=""}else if(screen!="map")screen="map" else if(routeFollowing)endDialog=true else minimize()}}
+ BackHandler(searchOpen||screen!="map"||routeFollowing||routeBusy){if(!importing){if(searchOpen){searchOpen=false;searchInitial=""}else if(screen=="settings"&&settingsPage!="root")settingsPage="root" else if(screen!="map")screen="map" else if(routeFollowing)endDialog=true else minimize()}}
  val colors=if(dark) darkColorScheme(primary=Color(0xFFF06470),onPrimary=Color(0xFF211015),background=Color(0xFF0E0E10),surface=Color(0xFF1B1C20),onSurface=Color(0xFFE5E5E8)) else lightColorScheme(primary=Color(0xFFB91C30),onPrimary=Color.White)
  MaterialTheme(colorScheme=colors){
   if(!inPip&&incomingShare!=null&&(routeFollowing||importing||(!connected&&!busy&&(uri==null||status?.error!=null))))AlertDialog(onDismissRequest=consumeShare,title={Text("Destinazione ricevuta")},text={Text(if(routeFollowing)"La navigazione attuale resta attiva. Termina il viaggio e condividi di nuovo il luogo." else "Attendi la libreria offline, poi condividi nuovamente il luogo.")},confirmButton={TextButton(onClick=consumeShare){Text("OK")}})
@@ -356,12 +358,96 @@ class MainActivity:ComponentActivity(){
    val body=Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
    when(screen){
     "settings"->Column(body){
-     TopAppBar(title={Text("Impostazioni")},navigationIcon={TextButton(onClick={screen="map"},enabled=!importing,modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
-     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+     val pages=listOf(
+      Triple("offline","Mappe e dati offline","Scarica e gestisci gli archivi"),
+      Triple("navigation","Navigazione","Percorsi e preferenze"),
+      Triple("display","Visualizzazione mappa","Orientamento, GPS e tema"),
+      Triple("voice","Voce e suoni","Guida vocale e volume"),
+      Triple("alerts","Avvisi stradali","Limiti, autovelox e semafori"),
+      Triple("advanced","Avanzate","Recupero libreria e diagnostica"),
+      Triple("info","Informazioni","Versione e licenze"))
+     TopAppBar(title={Text(pages.firstOrNull{it.first==settingsPage}?.second?:"Impostazioni")},
+      navigationIcon={TextButton(onClick={if(settingsPage=="root")screen="map" else settingsPage="root"},enabled=!importing,modifier=Modifier.heightIn(min=48.dp)){Text("Indietro")}})
+     key(settingsPage){
+      Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+       when(settingsPage){
+        "root"->{
+         pages.forEach{(id,title,description)->
+          ListItem(headlineContent={Text(title)},supportingContent={Text(description)},
+           trailingContent={Text("›",style=MaterialTheme.typography.headlineSmall)},
+           modifier=Modifier.fillMaxWidth().heightIn(min=64.dp).clickable{settingsPage=id})
+          HorizontalDivider()
+         }
+         if(localCameraBusy)Text("Download in corso · "+(localCameraProgress*100).toInt()+"%")
+         Text("Internet solo per scaricare gli archivi. Configura da fermo.",style=MaterialTheme.typography.bodySmall)
+        }
+        "offline"->{
+         Card(Modifier.fillMaxWidth()){
+          Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+           Text("Mappe e navigazione",style=MaterialTheme.typography.titleMedium)
+           Text(if(connected)"Libreria cartografica collegata" else "Libreria cartografica non disponibile")
+           Text("Il download automatico delle mappe non è ancora disponibile. Conserva le mappe già installate.")
+           if(!connected || (selected!=null&&!store.isManaged(selected)))
+            TextButton(onClick={settingsPage="advanced"}){Text("Recupera libreria esistente")}
+          }
+         }
       OfflineCatalogPanel(localCameraReady,localSignalReady,localCameraBusy,!routeFollowing&&!routeBusy&&!importing&&!verifying,{downloadRoadPack(it)},{deleteRoadPack(it)},localRoadReady,{downloadLocalLimits(it)})
       if(localCameraBusy)LinearProgressIndicator(progress={localCameraProgress},modifier=Modifier.fillMaxWidth())
       localCameraMessage?.let{Text(it)}
+
+        }
+        "navigation"->{
+      RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
+
+        }
+        "display"->{
+      ListItem(headlineContent={Text("Orientamento nel senso di marcia")},trailingContent={Switch(checked=headingUp,onCheckedChange={headingUp=it;store.setHeadingUp(it)})})
+      ListItem(headlineContent={Text("Zoom automatico")},supportingContent={Text("Si adatta alla velocità di marcia")},trailingContent={Switch(checked=autoZoom,onCheckedChange={autoZoom=it;store.setAutoZoom(it)})})
+      ListItem(headlineContent={Text("Pulsanti zoom")},supportingContent={Text("Facoltativi per accessibilità; puoi usare due dita sulla mappa.")},trailingContent={Switch(checked=zoomButtons,onCheckedChange={zoomButtons=it;store.setZoomButtons(it)})})
+      ListItem(headlineContent={Text("Prospettiva 3D")},trailingContent={Switch(checked=perspective,onCheckedChange={perspective=it;store.setPerspective(it)})})
+      ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("In primo piano e, soltanto durante un itinerario attivo, in background. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
+      Text(gps.diagnostic,style=MaterialTheme.typography.bodyMedium)
+      Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti cartografici, se disponibili, sono indicativi; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
+      Text("Aspetto",style=MaterialTheme.typography.titleLarge)
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+       listOf("light" to "Chiaro","dark" to "Scuro","auto" to "Auto").forEach{(key,label)->FilterChip(selected=theme==key,onClick={theme=key;store.setTheme(key)},label={Text(label)},modifier=Modifier.heightIn(min=48.dp))}
+      }
+      if(theme=="auto")Text(solar.description(),style=MaterialTheme.typography.bodySmall)
+
+        }
+        "voice"->{
+      ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice?.ready==true)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice?.stop()})})
+      Text("Volume voce · "+(voiceVolume*100).toInt()+"%")
+      Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice?.stop()})
+      OutlinedButton(enabled=voice?.ready==true&&voiceEnabled&&voiceVolume>0f,onClick={voice?.speak("Guida vocale DriveNav.",voiceVolume,true)}){Text("Prova voce")}
+      ListItem(headlineContent={Text("Avviso vocale e icone fari/cintura")},trailingContent={Switch(checked=reminder,onCheckedChange={reminder=it;store.setReminder(it)})})
+
+        }
+        "alerts"->{
+      ListItem(headlineContent={Text("Avviso visivo limite velocità")},trailingContent={Switch(checked=visualSpeedWarning,onCheckedChange={visualSpeedWarning=it;store.setVisualSpeedWarning(it)})})
+       Text("Avvisi sonori di velocità",style=MaterialTheme.typography.titleMedium)
+       SpeedAlertMode.entries.forEach{mode->
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable{speedAlertMode=mode;store.setSpeedAlertMode(mode);voice?.stop()},verticalAlignment=Alignment.CenterVertically){
+         RadioButton(selected=speedAlertMode==mode,onClick=null)
+         Text(mode.label)
+        }
+       }
+       Text("Volume avvisi · "+(speedAlertVolume*100).toInt()+"%")
+       Slider(value=speedAlertVolume,onValueChange={speedAlertVolume=it;store.setSpeedAlertVolume(it);if(it==0f)voice?.stop()})
+       OutlinedButton(enabled=voice?.canWarn(speedAlertMode,speedAlertVolume)==true,onClick={voice?.warn(speedAlertMode,false,speedAlertVolume)}){Text("Prova avviso")}
+       Text("Indipendente dalla voce delle manovre. Il volume generale non viene modificato.",style=MaterialTheme.typography.bodySmall)
+      ListItem(headlineContent={Text("Avvisi per limiti indicativi")},supportingContent={Text("Se disattivato, i limiti indicativi non generano avvisi visivi o sonori. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
+      Text("Limiti non indicativi: oltre il limite per almeno 1 s. Limiti indicativi: oltre +3 km/h per almeno 3 s, se abilitati. Non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
+       ListItem(headlineContent={Text("Limiti in guida libera")},supportingContent={Text(if(localRoadReady)"Fonte autonoma DriveNav. Nessun limite in caso di dati incerti." else "Archivio autonomo non installato. Compatibilità temporanea con DriveRoad; nessun limite in caso di dati incerti.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
+       ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Usa l'archivio privato DriveNav se installato; altrimenti fonte legacy DriveRoad. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
+       Text("Scarica o elimina gli archivi in Mappe e dati offline.",style=MaterialTheme.typography.bodySmall)
+       ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Usa archivi DriveNav se installati; altrimenti fonte legacy DriveRoad. Non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
+
+         TextButton(onClick={settingsPage="offline"}){Text("Gestisci archivi offline")}
+        }
+        "advanced"->{
+         Text("Funzioni di recupero e compatibilità temporanea. Non necessarie per gli archivi scaricabili.")
       Text("Libreria cartografica",style=MaterialTheme.typography.titleLarge)
       Card(Modifier.fillMaxWidth()){
        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -416,27 +502,9 @@ class MainActivity:ComponentActivity(){
        ListItem(headlineContent={Text(labels[folder] ?: folder)},supportingContent={Text(when{info==null->"Da configurare";folder=="voices"->"Supporto futuro";!info.present->"Cartella non rilevata";else->"${info.files} file candidati"+if(info.limited)" · scansione limitata" else ""})})
       }
       Text("Conteggi per nome ed estensione. Il checksum confronta il manifest locale, non prova autenticità o copertura.",style=MaterialTheme.typography.bodySmall)
-      HorizontalDivider()
-      Text("Itinerari",style=MaterialTheme.typography.titleLarge)
-      RoutePreferences(routePrefs){routePrefs=it;store.setRoutePrefs(it);clearRoute()}
-      ListItem(headlineContent={Text("Avviso visivo limite velocità")},trailingContent={Switch(checked=visualSpeedWarning,onCheckedChange={visualSpeedWarning=it;store.setVisualSpeedWarning(it)})})
-       Text("Avvisi sonori di velocità",style=MaterialTheme.typography.titleMedium)
-       SpeedAlertMode.entries.forEach{mode->
-        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable{speedAlertMode=mode;store.setSpeedAlertMode(mode);voice?.stop()},verticalAlignment=Alignment.CenterVertically){
-         RadioButton(selected=speedAlertMode==mode,onClick=null)
-         Text(mode.label)
-        }
-       }
-       Text("Volume avvisi · "+(speedAlertVolume*100).toInt()+"%")
-       Slider(value=speedAlertVolume,onValueChange={speedAlertVolume=it;store.setSpeedAlertVolume(it);if(it==0f)voice?.stop()})
-       OutlinedButton(enabled=voice?.canWarn(speedAlertMode,speedAlertVolume)==true,onClick={voice?.warn(speedAlertMode,false,speedAlertVolume)}){Text("Prova avviso")}
-       Text("Indipendente dalla voce delle manovre. Il volume generale non viene modificato.",style=MaterialTheme.typography.bodySmall)
-      ListItem(headlineContent={Text("Avvisi per limiti indicativi (≈)")},supportingContent={Text("Se disattivato, i limiti ≈ non generano avvisi visivi o sonori. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
-      Text("Limiti non indicativi: oltre il limite per almeno 1 s. Limiti indicativi: oltre +3 km/h per almeno 3 s, se abilitati. Non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
-       ListItem(headlineContent={Text("Limiti in guida libera")},supportingContent={Text(if(localRoadReady)"Fonte autonoma DriveNav. Nessun limite in caso di dati incerti." else "Archivio autonomo non installato. Compatibilità temporanea con DriveRoad; nessun limite in caso di dati incerti.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
-       ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Usa l'archivio privato DriveNav se installato; altrimenti fonte legacy DriveRoad. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
-       Text("Scarica o elimina gli archivi nel catalogo geografico offline.",style=MaterialTheme.typography.bodySmall)
-       ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Usa archivi DriveNav se installati; altrimenti fonte legacy DriveRoad. Non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
+
+         HorizontalDivider()
+         Text("Compatibilità DriveRoad (legacy)",style=MaterialTheme.typography.titleLarge)
        ListItem(headlineContent={Text("Limiti centralizzati DriveRoad in navigazione")},supportingContent={Text("Stessa fonte del cruscotto. Richiede servizio limiti e archivio attivo in DriveRoad. Se disattivi l'opzione, usa i limiti RD5. Dati incerti: nessun limite e nessun avviso.")},trailingContent={Switch(centralRoadLimits,{centralRoadLimits=it;store.setCentralRoadLimits(it);session.centralLimit.value=null})})
        ListItem(headlineContent={Text("Test DriveRoad condiviso")},supportingContent={Text("Statistiche di confronto con RD5. Non cambia la fonte operativa selezionata.")},trailingContent={Switch(sharedRoadTest,{sharedRoadTest=it;store.setSharedRoadTest(it)})})
       if(sharedRoadTest){
@@ -456,31 +524,16 @@ class MainActivity:ComponentActivity(){
        }catch(_:Exception){android.widget.Toast.makeText(context,"DriveRoad non disponibile",android.widget.Toast.LENGTH_SHORT).show()}
       }){Text("Apri DriveRoad")}
       Text("Segnalazioni personali da fermo. Nessun dato del percorso inviato; disponibile fuori dalla navigazione attiva.",style=MaterialTheme.typography.bodySmall)
-      ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice?.ready==true)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice?.stop()})})
-      Text("Volume voce · "+(voiceVolume*100).toInt()+"%")
-      Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice?.stop()})
-      OutlinedButton(enabled=voice?.ready==true&&voiceEnabled&&voiceVolume>0f,onClick={voice?.speak("Guida vocale DriveNav.",voiceVolume,true)}){Text("Prova voce")}
-      ListItem(headlineContent={Text("Avviso vocale e icone fari/cintura")},trailingContent={Switch(checked=reminder,onCheckedChange={reminder=it;store.setReminder(it)})})
-      HorizontalDivider()
-      Text("Posizione e guida",style=MaterialTheme.typography.titleLarge)
-      ListItem(headlineContent={Text("Orientamento nel senso di marcia")},trailingContent={Switch(checked=headingUp,onCheckedChange={headingUp=it;store.setHeadingUp(it)})})
-      ListItem(headlineContent={Text("Zoom automatico")},supportingContent={Text("Si adatta alla velocità di marcia")},trailingContent={Switch(checked=autoZoom,onCheckedChange={autoZoom=it;store.setAutoZoom(it)})})
-      ListItem(headlineContent={Text("Pulsanti zoom")},supportingContent={Text("Facoltativi per accessibilità; puoi usare due dita sulla mappa.")},trailingContent={Switch(checked=zoomButtons,onCheckedChange={zoomButtons=it;store.setZoomButtons(it)})})
-      ListItem(headlineContent={Text("Prospettiva 3D")},trailingContent={Switch(checked=perspective,onCheckedChange={perspective=it;store.setPerspective(it)})})
-      ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("In primo piano e, soltanto durante un itinerario attivo, in background. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
-      Text(gps.diagnostic,style=MaterialTheme.typography.bodyMedium)
-      Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti cartografici, se disponibili, sono indicativi; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
-      HorizontalDivider()
-      Text("Aspetto",style=MaterialTheme.typography.titleLarge)
-      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-       listOf("light" to "Chiaro","dark" to "Scuro","auto" to "Auto").forEach{(key,label)->FilterChip(selected=theme==key,onClick={theme=key;store.setTheme(key)},label={Text(label)},modifier=Modifier.heightIn(min=48.dp))}
-      }
-      if(theme=="auto")Text(solar.description(),style=MaterialTheme.typography.bodySmall)
-      HorizontalDivider()
-      Text("Licenze cartografiche",style=MaterialTheme.typography.titleLarge)
+
+        }
+        "info"->{
       Text("© OpenStreetMap contributors · ODbL 1.0\nhttps://www.openstreetmap.org/copyright\nhttps://opendatacommons.org/licenses/odbl/1-0/\nGeoNames · CC BY 4.0\nMotore MapLibre Native · BSD 2-Clause",style=MaterialTheme.typography.bodyMedium)
       Text("DriveNav · Fiesta Night "+remember(context){runCatching{context.packageManager.getPackageInfo(context.packageName,0).versionName}.getOrNull().orEmpty()},style=MaterialTheme.typography.titleMedium)
-      Text("Navigazione offline con ricerca universale, guida vocale locale e ricalcolo. Link Google Maps abbreviati: rete solo su conferma. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
+      Text("Navigazione offline con ricerca universale, guida vocale locale e ricalcolo. I link abbreviati non vengono aperti in rete; usa coordinate, indirizzi o link completi. Configura e cerca da fermo.",style=MaterialTheme.typography.bodySmall)
+
+        }
+       }
+      }
      }
     }
     else->Column(if(searchOpen)body.imePadding() else body){
@@ -537,8 +590,8 @@ class MainActivity:ComponentActivity(){
       Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
        if(busy)CircularProgressIndicator() else {
         Text("La tua mappa offline",style=MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp));Text("Collega la libreria cartografica DriveNav per esplorare la mappa.")
-        Spacer(Modifier.height(16.dp));Button(onClick={screen="settings"},modifier=Modifier.heightIn(min=56.dp)){Text("Configura libreria")}
+        Spacer(Modifier.height(8.dp));Text("Per esplorare la mappa serve una libreria cartografica offline.")
+        Spacer(Modifier.height(16.dp));Button(onClick={screen="settings"},modifier=Modifier.heightIn(min=56.dp)){Text("Mappe e dati offline")}
        }
       }
      }

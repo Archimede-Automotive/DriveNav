@@ -386,7 +386,7 @@ import kotlinx.coroutines.launch
      }
      roadLimit?.let{limit->
       Surface(shape=CircleShape,color=Color.White,border=BorderStroke(5.dp,Color(0xFFD52F39)),modifier=Modifier.size(68.dp).semantics{contentDescription=if(limit.approximate)"Limite cartografico approssimato "+limit.kmh else "Limite cartografico "+limit.kmh}){
-       Box(contentAlignment=Alignment.Center){Text((if(limit.approximate)"≈" else "")+limit.kmh,color=Color(0xFF151515),fontSize=22.sp,fontWeight=FontWeight.Bold)}
+       Box(contentAlignment=Alignment.Center){Text(limit.kmh.toString(),color=Color(0xFF151515),fontSize=22.sp,fontWeight=FontWeight.Bold)}
       }
      }
     }
