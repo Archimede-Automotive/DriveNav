@@ -52,7 +52,7 @@ class MainActivity:ComponentActivity(){
   if(!supportsPip())return
   runCatching{
    val builder=android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(3,4))
-   if(android.os.Build.VERSION.SDK_INT>=31)builder.setAutoEnterEnabled(pipAllowed)
+   if(android.os.Build.VERSION.SDK_INT>=31)builder.setAutoEnterEnabled(pipAllowed).setSeamlessResizeEnabled(false)
    setPictureInPictureParams(builder.build())
   }
  }

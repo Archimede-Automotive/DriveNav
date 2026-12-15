@@ -192,22 +192,29 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
  if(hint.kind!=ManeuverKind.ROUNDABOUT){Icon(painterResource(maneuverIcon(hint.kind)),contentDescription=null,tint=tint,modifier=modifier);return}
  Box(modifier.semantics{contentDescription=if(hint.exit>0)"Rotatoria, uscita "+hint.exit else "Rotatoria"},contentAlignment=Alignment.Center){
   Canvas(Modifier.fillMaxSize()){
-   val d=size.minDimension;val c=Offset(size.width/2,size.height/2);val radius=d*.25f;val stroke=d*.085f
-   val out=if(hint.exitAngle.isFinite())hint.exitAngle-90f else -90f
-   val sweep=if(hint.clockwise)((out-90f+720f)%360f).let{if(it<20f)340f else it}else -((90f-out+720f)%360f).let{if(it<20f)340f else it}
-   drawCircle(tint.copy(alpha=.20f),radius,c,style=Stroke(stroke))
-   drawLine(tint,Offset(c.x,c.y+radius),Offset(c.x,c.y+d*.46f),stroke,StrokeCap.Round)
-   drawArc(tint,90f,sweep,false,Offset(c.x-radius,c.y-radius),Size(radius*2,radius*2),style=Stroke(stroke,cap=StrokeCap.Round))
-   if(hint.exitAngle.isFinite()){
+   val d=size.minDimension;val c=Offset(size.width/2,size.height/2)
+   val radius=d*.265f;val stroke=d*.068f
+   val out=RoundaboutGlyphPolicy.angle(hint.exitAngle)
+   // Muted complete ring; entry and travelled arc are shown in the accent.
+   drawCircle(tint.copy(alpha=.32f),radius,c,style=Stroke(stroke))
+   drawLine(tint,Offset(c.x,c.y+radius),Offset(c.x,c.y+d*.445f),stroke,StrokeCap.Round)
+   if(out!=null){
+    val sweep=RoundaboutGlyphPolicy.sweep(out,hint.clockwise)
+    drawArc(tint,90f,sweep,false,Offset(c.x-radius,c.y-radius),Size(radius*2,radius*2),style=Stroke(stroke,cap=StrokeCap.Round))
     val a=Math.toRadians(out.toDouble());val u=Offset(cos(a).toFloat(),sin(a).toFloat());val v=Offset(-u.y,u.x)
-    val tip=c+u*(d*.46f);val foot=c+u*(radius*.92f)
-    drawLine(tint,foot,tip,stroke,StrokeCap.Round)
-    val left=tip-u*(d*.17f)+v*(d*.105f);val right=tip-u*(d*.17f)-v*(d*.105f)
-    drawLine(tint,left,tip,stroke,StrokeCap.Round)
-    drawLine(tint,tip,right,stroke,StrokeCap.Round)
+    // Filled, clearly separated arrowhead; its extremities fit in the icon.
+    val tip=c+u*(d*.455f)
+    val base=c+u*(d*.335f)
+    drawLine(tint,c+u*(radius*.96f),base,stroke,StrokeCap.Round)
+    val arrow=Path().apply{
+     moveTo(tip.x,tip.y)
+     val left=base+v*(d*.082f);val right=base-v*(d*.082f)
+     lineTo(left.x,left.y);lineTo(right.x,right.y);close()
+    }
+    drawPath(arrow,tint)
    }
   }
-  if(hint.exit>0)Text(hint.exit.toString(),fontSize=numberSize.sp,fontWeight=FontWeight.Bold,color=tint)
+  if(hint.exit>0)Text(hint.exit.toString(),fontSize=(numberSize*.86f).sp,fontWeight=FontWeight.Bold,color=tint,maxLines=1)
  }
 }
 
@@ -219,31 +226,41 @@ private fun maneuverIcon(kind:ManeuverKind):Int=when(kind){
  }
 }
 
+/** Native PiP controls are drawn by Android. Reserve a contrasting top
+ * region for them instead of placing route text directly under the controls.
+ * The system may choose different positions/sizes on different devices. */
 @Composable internal fun MiniDrivingHeader(active:Boolean,state:ProgressState,rerouting:Boolean,maneuver:ManeuverAhead?,dark:Boolean){
- val c=cockpit(dark)
+ val c=cockpit(true)
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth()){
-  Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-   if(active&&state==ProgressState.ON_ROUTE&&!rerouting&&maneuver!=null){
-    ManeuverGlyph(maneuver.hint,c.accent,Modifier.size(44.dp),18)
-    Column(Modifier.weight(1f)){
-     Text(if(maneuver.inside&&maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else if(maneuver.metres<1000)"${maneuver.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",maneuver.metres/1000.0),fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1)
-     Text(maneuver.instruction,fontSize=13.sp,lineHeight=14.sp,color=c.accent,maxLines=2,overflow=TextOverflow.Ellipsis)
+  BoxWithConstraints(Modifier.fillMaxWidth()){
+   val layout=MiniCockpitPolicy.forWidth(maxWidth.value)
+   Column(Modifier.fillMaxWidth()){
+    Spacer(Modifier.fillMaxWidth().height(layout.controlBand.dp).background(Color(0xFF131D2B)))
+    HorizontalDivider(color=c.line,thickness=1.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+     if(active&&state==ProgressState.ON_ROUTE&&!rerouting&&maneuver!=null){
+      ManeuverGlyph(maneuver.hint,c.accent,Modifier.size(layout.glyph.dp),layout.exitNumber)
+      Column(Modifier.weight(1f)){
+       Text(if(maneuver.inside&&maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else if(maneuver.metres<1000)"${maneuver.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",maneuver.metres/1000.0),fontSize=layout.distance.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+       Text(maneuver.instruction,fontSize=layout.instruction.sp,lineHeight=(layout.instruction+2).sp,color=c.accent,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+      }
+     }else{
+      Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=c.accent,modifier=Modifier.size(24.dp))
+      Text(if(!active)"Viaggio terminato" else if(rerouting)"Ricalcolo…" else when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca GPS…";ProgressState.VERIFYING->"Verifica itinerario";ProgressState.OFF_ROUTE->"Fuori percorso"},fontSize=layout.instruction.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+     }
     }
-   }else{
-    Icon(painterResource(R.drawable.ic_nav_route),contentDescription=null,tint=c.accent,modifier=Modifier.size(24.dp))
-    Text(if(!active)"Viaggio terminato" else if(rerouting)"Ricalcolo…" else when(state){ProgressState.ON_ROUTE->"Segui il percorso";ProgressState.WAITING->"Ricerca GPS…";ProgressState.VERIFYING->"Verifica itinerario";ProgressState.OFF_ROUTE->"Fuori percorso"},fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
    }
   }
  }
 }
 @Composable internal fun MiniRouteFooter(progress:RouteProgress?,dark:Boolean,initialSeconds:Int=0){
- val c=cockpit(dark)
+ val c=cockpit(true)
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth()){
   Column{
    JourneyTimeBar(progress,initialSeconds,c)
-   Row(Modifier.fillMaxWidth().padding(horizontal=6.dp,vertical=3.dp),horizontalArrangement=Arrangement.SpaceBetween){
-   Text(progress?.let{"${(it.seconds+59)/60} min"}?:"— min",fontSize=15.sp,fontWeight=FontWeight.Bold)
-   Text(progress?.let{if(it.metres<1000)"${it.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",it.metres/1000.0)}?:"— km",fontSize=15.sp)
+   Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=5.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.CenterVertically){
+   Text(progress?.let{"${(it.seconds+59)/60} min"}?:"— min",modifier=Modifier.weight(1f),fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+   Text(progress?.let{if(it.metres<1000)"${it.metres} m" else String.format(java.util.Locale.ITALIAN,"%.1f km",it.metres/1000.0)}?:"— km",fontSize=14.sp,color=c.secondary,maxLines=1,overflow=TextOverflow.Ellipsis)
    }
   }
  }
