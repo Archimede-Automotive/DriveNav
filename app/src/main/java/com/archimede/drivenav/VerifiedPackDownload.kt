@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 /** Private staging; only reviewed GitHub release CDN redirects, no credentials.
  * Caller validates archive format before atomic activation. */
 internal object VerifiedPackDownload{
- suspend fun <T> consume(dir:File,spec:OfflineDownloadSpec,reserve:Long,progress:(Float)->Unit,install:(File)->T):T=withContext(Dispatchers.IO){
+ suspend fun <T> consume(dir:File,spec:OfflineDownloadSpec,reserve:Long,progress:(Float)->Unit,install:suspend (File)->T):T=withContext(Dispatchers.IO){
   require(reserve in 0L..16L*1024*1024*1024)
   check(dir.mkdirs()||dir.isDirectory)
   require(dir.usableSpace>=spec.bytes+reserve){"Spazio insufficiente"}

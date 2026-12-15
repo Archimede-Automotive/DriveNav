@@ -100,6 +100,64 @@ internal class LibraryInstaller(private val context:Context,private val store:Li
   }
   complete(stage,entries);progress("Libreria verificata",1f)
  }
+ /** Download the exact published multipart snapshot. Each ZIP is a complete
+  * independent container; extract all parts into ONE private staging tree.
+  * The catalog manifest pins every payload before any extraction. */
+ suspend fun fromPublishedItaly(progress:(String,Float)->Unit):File=install{stage->
+  val catalog=ItalyLibraryCatalog
+  val raw=VerifiedPackDownload.consume(stage.parentFile!!,catalog.manifest,reserve,{}){it.readBytes()}
+  val entries=DataVerifier.parseManifest(raw.toString(Charsets.UTF_8))
+  val expected=entries.associateBy{it.folder+"/"+it.name}
+  val expanded=entries.sumOf{it.bytes};require(expanded<=limit)
+  val largest=catalog.parts.maxOf{it.bytes}
+  require(stage.usableSpace>=expanded+largest+reserve+2L*1024*1024){"Spazio insufficiente per mappe e installazione"}
+  val seen=mutableSetOf<String>()
+  var completed=0L
+  var written=0L
+  var count=0
+  for((index,part) in catalog.parts.withIndex()){
+   currentCoroutineContext().ensureActive()
+   VerifiedPackDownload.consume(stage.parentFile!!,part,expanded-written+reserve+2L*1024*1024,{fraction->
+    progress("Scaricamento Italia "+(index+1)+"/"+catalog.parts.size,((completed+part.bytes*fraction)/catalog.totalBytes).toFloat().coerceIn(0f,1f))
+   }){file->
+    progress("Verifica e installazione Italia "+(index+1)+"/"+catalog.parts.size,-1f)
+    file.inputStream().buffered().use{source->
+     ZipInputStream(source).use{zip->
+      while(true){
+       currentCoroutineContext().ensureActive()
+       val entry=zip.nextEntry?:break
+       require(++count<=2000){"Troppi elementi negli archivi"}
+       val rawPath=entry.name
+       require(rawPath.startsWith("DriveNav/")){"Struttura archivio non riconosciuta"}
+       val path=rawPath.removePrefix("DriveNav/").trimEnd('/')
+       if(entry.isDirectory){require(path.isEmpty()||path in LibraryPolicy.folders)}
+       else{
+        require(seen.add(path)){"File duplicato negli archivi"}
+        when(path){
+         "metadata/manifest-library.json"->{
+          write(zip,File(stage,path),1024*1024)
+          require(File(stage,path).readBytes().contentEquals(raw)){"Manifest diverso dal catalogo"}
+         }
+         "README.md"->{
+          write(zip,File(stage,path),1024*1024)
+         }
+         else->{
+          val e=requireNotNull(expected[path]){"File non previsto dal catalogo"}
+          write(zip,File(stage,path),e.bytes,e){n->written+=n;require(written<=expanded)}
+         }
+        }
+       }
+       zip.closeEntry()
+      }
+     }
+    }
+   }
+   completed+=part.bytes
+  }
+  require(written==expanded&&expected.keys.all{it in seen}&&"metadata/manifest-library.json" in seen){"Pacchetto Italia incompleto"}
+  complete(stage,entries)
+  progress("Mappe Italia verificate",1f)
+ }
  suspend fun fromZip(uri:Uri,progress:(String,Float)->Unit):File=install{stage->
   val seen=mutableSetOf<String>();val hashes=mutableMapOf<String,Pair<Long,String>>()
   var total=0L
