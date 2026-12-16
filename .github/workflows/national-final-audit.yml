@@ -1,0 +1,51 @@
+name: Consolidated national coverage and access audit
+on:
+  push:
+    branches: [feature/national-final-audit-20261216]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Recover immutable national data (no rebuild)
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national-audit"
+          mkdir -p "$w"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49739067693/artifacts" > "$w/artifacts.json"
+          python - "$w/artifacts.json" <<'PY'
+          import json,sys
+          a=next(a for a in json.load(open(sys.argv[1]))["artifacts"] if a["id"]==16978375581)
+          assert not a["expired"] and a["size_in_bytes"]==1836374540
+          assert a["digest"]=="sha256:a099c9552897b89e6399e6e0254b75aaa8efff73704de96f3a8ea0c82b697f56"
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16978375581/zip" > "$w/research.zip"
+      - name: Audit all road edge endpoint tiles and derive public connected fixtures
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national-audit"
+          python scripts/national-rd5/final_audit.py "$w/research.zip" "$w/fixture"
+      - name: Test access, connected roads and RD5 seam with actual engine
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national-audit"
+          bash scripts/prepare_drivenav_brouter.sh
+          python scripts/national-rd5/profiles.py "$w/profiles"
+          mkdir -p "$w/classes"
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/classes" scripts/national-rd5/AlignedDirectionCheck.java scripts/national-rd5/FinalNationalAudit.java
+          java -Xmx1g -cp "$w/classes:app/libs/brouter-core-pinned.jar" btools.router.FinalNationalAudit "$w/fixture/segments" "$w/profiles" "$w/fixture/cases.tsv" "$w/fixture/restricted.tsv"
