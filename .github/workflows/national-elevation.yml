@@ -1,0 +1,97 @@
+name: National terrain build and remaining route data audit
+on:
+  push:
+    branches: [data/national-elevation-20261216]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: national-elevation-20261216
+  cancel-in-progress: false
+jobs:
+  terrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate sampler and acquire exact source and previous fixtures
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/terrain"
+          mkdir -p "$w"/{test,old}
+          javac --release 11 -d "$w/test" scripts/national-rd5/NationalHgtElevation.java scripts/national-rd5/NationalHgtTest.java
+          java -cp "$w/test" btools.mapcreator.NationalHgtTest
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          python -m pip install osmium==4.3.2 numpy==2.2.6
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16978375581/zip" > "$w/research.zip"
+          printf '%s  %s\n' a099c9552897b89e6399e6e0254b75aaa8efff73704de96f3a8ea0c82b697f56 "$w/research.zip" | sha256sum -c -
+          python - "$w" <<'PY'
+          import pathlib,zipfile,sys,json,hashlib
+          w=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(w/"research.zip") as z:
+              for n in ("sealed.json","fixtures.tsv","stoffi.tsv"):(w/n).write_bytes(z.read(n))
+              m=json.loads(z.read("rd5/research-manifest.json"))
+              assert m["source"]["sha256"]=="78943814900fec53086df1ecb7cbea5561572485b09a383ad6987436765dd4af"
+              for t in m["tiles"]:
+                  f=z.read("rd5/segments/"+t["file"])
+                  assert len(f)==t["bytes"] and hashlib.sha256(f).hexdigest()==t["sha256"]
+                  (w/"old"/t["file"]).write_bytes(f)
+          PY
+          rm "$w/research.zip"
+          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --retry 1 --max-time 5400 --max-filesize 2261648481 https://download.geofabrik.de/europe/italy/italy-261213.osm.pbf -o "$w/source.pbf"
+          python scripts/national-rd5/source_contract.py verify "$w/sealed.json" "$w/source.pbf"
+      - name: Acquire and seal terrain data for occupied source cells
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/terrain"
+          python scripts/national-rd5/terrain_inputs.py "$w/source.pbf" "$w/hgt" "$w/dem.json"
+      - name: Build only elevation-enriched RD5, reuse existing road shards
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/terrain"
+          bash scripts/national-rd5/build_elevation_rd5.sh "$w/sealed.json" "$w/source.pbf" "$w/rd5" "$w/hgt" "$w/dem.json"
+      - name: Audit terrain, national direction controls, Stoffi and border samples
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/terrain"
+          python scripts/national-rd5/profiles.py "$w/profiles"
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/rd5/classes" scripts/national-rd5/AlignedDirectionCheck.java scripts/national-rd5/NamedRoadCheck.java scripts/national-rd5/ElevationRouteAudit.java
+          set +e
+          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.AlignedDirectionCheck "$w/rd5/segments" "$w/profiles" "$w/fixtures.tsv" | tee "$w/directions.log"
+          dir_status=${PIPESTATUS[0]}
+          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.NamedRoadCheck "$w/rd5/segments" "$w/profiles" "$w/stoffi.tsv" terrain | tee "$w/stoffi.log"
+          stoffi_status=${PIPESTATUS[0]}
+          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.ElevationRouteAudit "$w/old" "$w/rd5/segments" "$w/profiles" | tee "$w/routes.log"
+          elevation_status=${PIPESTATUS[0]}
+          set -e
+          printf 'TERRAIN_GATE direction=%s stoffi=%s elevation=%s\n' "$dir_status" "$stoffi_status" "$elevation_status"
+          test "$dir_status" -eq 0 && test "$stoffi_status" -eq 0 && test "$elevation_status" -eq 0
+      - name: Preserve only data research and evidence (never APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: national-elevation-research-not-installable
+          path: |
+            ${{ runner.temp }}/terrain/sealed.json
+            ${{ runner.temp }}/terrain/dem.json
+            ${{ runner.temp }}/terrain/rd5/research-manifest.json
+            ${{ runner.temp }}/terrain/rd5/elevation-coverage.log
+            ${{ runner.temp }}/terrain/rd5/segments/*.rd5
+            ${{ runner.temp }}/terrain/directions.log
+            ${{ runner.temp }}/terrain/stoffi.log
+            ${{ runner.temp }}/terrain/routes.log
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
