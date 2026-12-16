@@ -76,6 +76,23 @@ internal class ActiveJourneyController(
   val (matched,clear)=withContext(Dispatchers.Default){val m=t.match(fix,before);m to (m==null&&t.clearDeviation(fix,before))}
   if(!active||selected()!==route)return
   if(matched==null){
+   val endpoint=route.points.lastOrNull()
+   val target=RoutePoint(request.target.lat,request.target.lon)
+   if(endpoint!=null){
+    arrival=arrival.observeTerminal(fix,before,route.points.lastIndex-1,endpoint,target,SystemClock.elapsedRealtimeNanos())
+    if(arrival.confirmed){
+     android.util.Log.d("DriveNavArrival","confirmed=terminal-evidence")
+     arrive(ArrivalPolicy.distance(endpoint,target)<=60);return
+    }
+    if(arrival.count>0){
+     // Terminal evidence has precedence over deviation, without fabricating a
+     // match. Cancel outstanding results before they can replace the endpoint.
+     if(state.routeBusy.value){state.routeGeneration.intValue++;state.routeJob.value?.cancel();state.routeBusy.value=false}
+     state.routeError.value=null;state.progressState.value=ProgressState.VERIFYING
+     deviation=DeviationEvidence();warning=SpeedWarning()
+     return
+    }
+   }
    deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
    state.progressState.value=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
    arrival=ArrivalEvidence();warning=SpeedWarning()
@@ -87,13 +104,15 @@ internal class ActiveJourneyController(
   }
   deviation=DeviationEvidence();rerouteFailures=0;retryDelay=5_000L;state.routeProgress.value=matched;state.progressState.value=ProgressState.ON_ROUTE
   if(state.routeError.value=="Verifica posizione non riuscita")state.routeError.value=null
-  if(matched.elapsedNanos!=fix.elapsedNanos||state.routeBusy.value)return
+  if(matched.elapsedNanos!=fix.elapsedNanos)return
   val endpoint=route.points.lastOrNull()?:return
   arrival=arrival.observe(fix,matched,endpoint,SystemClock.elapsedRealtimeNanos())
   if(arrival.confirmed){
    val near=ArrivalPolicy.distance(endpoint,RoutePoint(request.target.lat,request.target.lon))<=60
+   android.util.Log.d("DriveNavArrival","confirmed=matched-evidence")
    arrive(near);return
   }
+  if(state.routeBusy.value)return
   val raw=t.maneuver(matched)
   val maneuver=raw?.let{it.copy(hint=it.hint.copy(highway=if(exitIndex==it.hint.index)exit else null))}
   val currentGuidance=guidance
@@ -171,7 +190,7 @@ internal class ActiveJourneyController(
         validated==null->"Nuovo percorso non agganciato · riprovo"
         else->"Posizione cambiata durante il ricalcolo · riprovo"
        }
-       android.util.Log.d("DriveNavReroute","candidate="+(next!=null)+" matched="+(validated!=null)+" retryMs="+retryDelay)
+       android.util.Log.d("DriveNavReroute","attempt="+rerouteFailures+" candidate="+(next!=null)+" matched="+(validated!=null)+" retryMs="+retryDelay+" accepted="+(accepted!=null))
       }
      }
     }

@@ -44,5 +44,22 @@ public class DriveNavHintsTest {
   proven=bend();proven.driveNavProvenContinuation=true;proven.turnAngleConsumed=true;
   assertTrue(processor.process(java.util.Arrays.asList(proven,actual)).contains(actual));
  }
+ private VoiceHint signal(){
+  VoiceHint h=bend();h.cmd=VoiceHint.KL;h.oldWay.nodeKeyValues="highway=traffic_signals";h.goodWay.turnangle=2;
+  h.badWays.get(0).turnangle=-65;return h;
+ }
+ @Test public void straightSignalDoesNotInventLaneChoice(){
+  VoiceHint h=signal();assertTrue(DriveNavHints.straightAtSignal(h));
+  h.cmd=VoiceHint.KR;assertTrue(DriveNavHints.straightAtSignal(h));
+  OsmTrack t=new OsmTrack();t.voiceHints=new VoiceHintList();t.voiceHints.list.add(h);
+  for(int i=0;i<5;i++)t.nodes.add(OsmPathElement.create(191000000+i,134000000,(short)0,null));
+  assertEquals("STRAIGHT",DriveNavHints.read(t).get(0).kind);
+ }
+ @Test public void ambiguousForkAndMissingSignalRetainInstruction(){
+  VoiceHint h=signal();h.badWays.get(0).turnangle=15;assertFalse(DriveNavHints.straightAtSignal(h));
+  h=signal();h.oldWay.nodeKeyValues=null;assertFalse(DriveNavHints.straightAtSignal(h));
+  h=signal();h.goodWay.classifiermask|=8;assertFalse(DriveNavHints.straightAtSignal(h));
+  h=signal();h.goodWay.turnangle=40;assertFalse(DriveNavHints.straightAtSignal(h));
+ }
  @Test public void missingHintsReturnEmpty(){assertTrue(DriveNavHints.read(new OsmTrack()).isEmpty());}
 }

@@ -112,7 +112,12 @@ internal class DriveRouter(private val context:Context,private val store:Library
       candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time},hints,linkTags.map{RoadIntelligence.limit(it)}),paid,complete,if(short)"distance" else "time",retained))
       failure=null
       if(raw!=null)reused=rc.driveNavReferenceUsed
-     }finally{timer?.cancel(false);engineMs+=SystemClock.elapsedRealtime()-engineStart;active.compareAndSet(e,null)}
+     }finally{
+      timer?.cancel(false)
+      val elapsed=SystemClock.elapsedRealtime()-engineStart
+      engineMs+=elapsed;active.compareAndSet(e,null)
+      if(single)android.util.Log.d("DriveNavReroute","engineAttempt="+(if(raw!=null)"reference" else if(forceHeading&&heading!=null)"heading" else "full")+" ms="+elapsed+" timeout="+timedOut.get()+" acceptedCandidate="+candidates.isNotEmpty()+" failure="+failure)
+     }
     }
     val reusable=reference?.takeIf{single&&it.root==root.canonicalPath&&it.target==to&&it.short==shortOnly&&!it.track.isDirty&&
      (it.prefs==prefs||(requireFree&&prefs.toll&&it.prefs==prefs.copy(toll=false)))}

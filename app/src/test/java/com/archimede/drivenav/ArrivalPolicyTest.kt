@@ -24,5 +24,29 @@ class ArrivalPolicyTest{
   val f=fix(1_000_000_000L,44.0002)
   assertEquals(0,ArrivalEvidence().observe(f,progress(f).copy(point=end),end,f.elapsedNanos).count)
  }
+ @Test fun terminalRecoveryAfterOvershootNeedsThreeFreshSlowFixes(){
+  val anchor=progress(fix(1_000_000_000L),0)
+  val target=RoutePoint(44.00015,11.0)
+  fun terminal(a:ArrivalEvidence,t:Long,lat:Double=44.00016)=a.observeTerminal(fix(t,lat),anchor,4,end,target,t)
+  val a=terminal(ArrivalEvidence(),2_000_000_000L)
+  assertFalse(a.confirmed);assertEquals(1,terminal(a,2_000_000_000L).count)
+  val b=terminal(a,3_500_000_000L);assertFalse(b.confirmed)
+  assertTrue(terminal(b,5_000_000_000L).confirmed)
+ }
+ @Test fun terminalRecoveryRejectsEarlierLegStaleAnchorAndDistantTarget(){
+  val f=fix(5_000_000_000L)
+  val anchor=progress(fix(1_000_000_000L),0)
+  fun check(a:RouteProgress?,target:RoutePoint=end)=ArrivalEvidence().observeTerminal(f,a,4,end,target,f.elapsedNanos).count
+  assertEquals(0,check(null));assertEquals(0,check(anchor.copy(segment=2)))
+  assertEquals(0,check(anchor.copy(metres=100)));assertEquals(0,check(anchor.copy(elapsedNanos=-20_000_000_000L)))
+  assertEquals(0,check(anchor,RoutePoint(44.001,11.0)))
+ }
+ @Test fun terminalRecoveryRejectsFastPassingAndPoorFix(){
+  val anchor=progress(fix(1_000_000_000L),0)
+  val f=fix(3_000_000_000L)
+  fun check(x:GpsFix)=ArrivalEvidence().observeTerminal(x,anchor,4,end,end,x.elapsedNanos).count
+  assertEquals(0,check(f.copy(speed=10f)));assertEquals(0,check(f.copy(accuracy=20f)))
+  assertEquals(0,check(f.copy(lat=44.001)))
+ }
  @Test fun continuousCountdown(){assertEquals(5000L,EndCountdown.remaining(6000,1000));assertEquals(3456L,EndCountdown.remaining(6000,2544));assertEquals(4,EndCountdown.seconds(3456));assertEquals(0L,EndCountdown.remaining(6000,7000))}
 }

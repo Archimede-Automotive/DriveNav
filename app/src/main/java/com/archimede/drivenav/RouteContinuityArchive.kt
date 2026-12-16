@@ -84,6 +84,9 @@ internal object RouteContinuityArchive {
    }catch(_:Exception){false}
    finally{lookupNanos+=SystemClock.elapsedRealtimeNanos()-start}
   }
-  override fun close(){connections.asReversed().forEach{runCatching{it.close()}}}
+  override fun close(){
+   android.util.Log.d("DriveNavContinuity","queries="+queries+" lookupMs="+lookupNanos/1_000_000L+" budgetReached="+(queries>=160||lookupNanos>=250_000_000L))
+   connections.asReversed().forEach{runCatching{it.close()}}
+  }
  }
 }
