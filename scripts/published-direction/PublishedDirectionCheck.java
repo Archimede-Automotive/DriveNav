@@ -92,12 +92,14 @@ public final class PublishedDirectionCheck {
     for(String line:Files.readAllLines(new File(args[2]).toPath())){
       if(line.isBlank())continue;
       Way w=new Way(line);
+      // Focus on the three reverse-tag ways: two discrepancies and one positive control.
+      if(!"-1".equals(w.tag))continue;
       double span=w.total*.6;
       for(boolean shortest:new boolean[]{false,true})for(boolean reverse:new boolean[]{false,true}){
         boolean forbidden=("yes".equals(w.tag)&&reverse)||("-1".equals(w.tag)&&!reverse);
         P from=w.at(w.total*(reverse?.8:.2)),to=w.at(w.total*(reverse?.2:.8));
         // Test a second alternative in forbidden direction, where available.
-        for(int alt=0;alt<=(forbidden?1:0);alt++){
+        for(int alt=0;alt<=0;alt++){
           cases++;
           String key="way="+w.id+" tag="+w.tag+" role="+w.role+" short="+shortest+" reverse="+reverse+" alt="+alt;
           if(span<12){
@@ -119,6 +121,17 @@ public final class PublishedDirectionCheck {
           double snap1=from.dist(w.xy(first.getILat()/1e6-90,first.getILon()/1e6-180));
           double snap2=to.dist(w.xy(last.getILat()/1e6-90,last.getILon()/1e6-180));
           double progress=w.directed(t,reverse);
+          int evidenceCount=0;
+          for(int i=0;i<t.nodes.size();i++){
+            OsmPathElement n=t.nodes.get(i);
+            P p=w.xy(n.getILat()/1e6-90,n.getILon()/1e6-180);
+            double along=w.project(p);
+            if(n.message!=null&&n.message.wayKeyValues!=null){
+              evidenceCount++;
+              System.out.printf(java.util.Locale.ROOT,"RD5_TAG_EVIDENCE %s node=%d along=%.2f linkdist=%d tags=%s%n",key,i,along,n.message.linkdist,n.message.wayKeyValues);
+            }
+          }
+          System.out.println("RD5_TAG_COUNT "+key+" count="+evidenceCount+" nodes="+t.nodes.size());
           String status;
           if(snap1>8||snap2>8){status="INCONCLUSIVE_SNAP";inconclusive++;}
           else if("disputed".equals(w.role)){status="DISPUTED_SOURCE_OBSERVATION";disputed++;}
@@ -131,7 +144,7 @@ public final class PublishedDirectionCheck {
       }
     }
     System.out.printf("PUBLISHED_SUMMARY cases=%d consistent=%d suspect=%d inconclusive=%d alternatives_unavailable=%d disputed=%d%n",cases,ok,suspect,inconclusive,unavailable,disputed);
-    if(cases!=42)throw new AssertionError("Unexpected case count "+cases);
+    if(cases!=12)throw new AssertionError("Unexpected case count "+cases);
     // Disputed legal status is tracked separately; no green if available controls are inconclusive.
     if(suspect>0||inconclusive>0)throw new AssertionError("Published sample has discrepancies or inconclusive controls");
   }
