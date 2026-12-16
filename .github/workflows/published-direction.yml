@@ -1,0 +1,39 @@
+name: Published RD5 directional evidence
+on:
+  push:
+    branches: [audit/published-direction-20261216]
+    paths: ['scripts/published-direction/**','.github/workflows/published-direction.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify published map bytes and evaluate directional fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/published-direction"
+          mkdir -p "$work/italy" "$work/classes"
+          trap 'rm -rf "$work"' EXIT
+          gh release download data-limits-it-nord-est-20261213 --pattern 'DriveRoad-nord-est-v2-pilot.sqlite.gz' --dir "$work"
+          printf '%s  %s\n' 079765f292fed73cdedc593cc3741557b50c908436858b4fc9616e95e5e2bc3e "$work/DriveRoad-nord-est-v2-pilot.sqlite.gz" | sha256sum -c -
+          gzip -dc "$work/DriveRoad-nord-est-v2-pilot.sqlite.gz" > "$work/roads.sqlite"
+          printf '%s  %s\n' cb85a1a2680ee1600b85023d3edf4f2d802e4f9903ec6db1def32843d38348a9 "$work/roads.sqlite" | sha256sum -c -
+          python3 scripts/published-direction/fixtures.py "$work/roads.sqlite" "$work/fixtures.tsv"
+          rm "$work/roads.sqlite" "$work/DriveRoad-nord-est-v2-pilot.sqlite.gz"
+          gh release download data-IT-47306287174 --pattern 'DriveNav-Italia-*.zip' --pattern manifest-library.json --dir "$work/italy"
+          (cd "$work/italy"; printf '%s\n' 'ba2a09cadccdd874cbba87175c28b6ee6268d7c3a74df219418bd8479397a420  DriveNav-Italia-01-di-02.zip' 'e9d4d380cd96aa4eeee7e797a7fce6aeace080f35c24caa22068dba1658cd54a  DriveNav-Italia-02-di-02.zip' '74177b5b59267f525ba3c05854ea91bc981d3b57b3bd7a2b085a3f22621b7101  manifest-library.json' | sha256sum -c -)
+          bash scripts/prepare_drivenav_brouter.sh
+          python3 scripts/prepare_toll_audit.py "$work/italy" "$work/rd5"
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$work/classes" scripts/published-direction/PublishedDirectionCheck.java
+          java -Xmx1g -cp "$work/classes:app/libs/brouter-core-pinned.jar" btools.router.PublishedDirectionCheck "$work/rd5" "$work/profiles" "$work/fixtures.tsv"
