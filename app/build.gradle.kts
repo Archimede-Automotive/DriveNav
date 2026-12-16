@@ -24,4 +24,5 @@ dependencies {
  implementation("org.maplibre.gl:android-sdk:11.11.0")
  implementation(files("libs/brouter-core-pinned.jar"))
  testImplementation("junit:junit:4.13.2")
+ testImplementation("org.xerial:sqlite-jdbc:3.46.1.0")
 }

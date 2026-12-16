@@ -14,7 +14,7 @@ interface RoadSqlConnection {
     fun query(sql: String, args: List<Long>, visit: (RoadSqlRow) -> Unit)
 }
 
-enum class DatasetFormat { DRIVEHOME_V1, DRIVEROAD_V2_PILOT }
+enum class DatasetFormat { DRIVEHOME_V1, DRIVEROAD_V2_PILOT, DRIVEROAD_V2_NATIONAL }
 data class DatasetInfo(val format: DatasetFormat, val region: String, val timestampMs: Long,
                        val country: String, val sourceSha256: String? = null) {
     fun isFresh(nowWallMs: Long): Boolean =
@@ -170,7 +170,12 @@ class RoadDatasetReader private constructor(private val sql: RoadSqlConnection, 
         }
         /** Schema and provenance validation; host must verify trusted digest, open read-only,
          * and validate integrity before calling. No expensive table counts on each GPS fix. */
-        fun open(sql: RoadSqlConnection): RoadDatasetReader {
+        fun open(sql: RoadSqlConnection): RoadDatasetReader = openVerified(sql,null)
+        /** Caller must bind this shard to a hash-verified generation. The ordinary
+         * regional entry point remains unable to activate national research data. */
+        internal fun openNational(sql:RoadSqlConnection,shard:NationalShard):RoadDatasetReader =
+            openVerified(sql,shard)
+        private fun openVerified(sql:RoadSqlConnection,shard:NationalShard?):RoadDatasetReader {
             val id=scalar(sql,"PRAGMA application_id")
             val version=scalar(sql,"PRAGMA user_version")
             val info=when {
@@ -197,17 +202,24 @@ class RoadDatasetReader private constructor(private val sql: RoadSqlConnection, 
                         val k=requireNotNull(row.text(0)); val v=requireNotNull(row.text(1))
                         require(k.length<=128 && v.length<=4096 && meta.size<32 && meta.put(k,v)==null)
                     }
-                    require(meta["schema"]=="2" && meta["country"]=="IT" && meta["region"]=="nord-est" &&
-                        meta["policy"]==RoadSpeedPolicy.VERSION && meta["status"]=="research-pilot" &&
-                        meta["license"]=="ODbL-1.0")
+                    require(meta["schema"]=="2" && meta["country"]=="IT" &&
+                        meta["policy"]==RoadSpeedPolicy.VERSION && meta["license"]=="ODbL-1.0")
+                    if(shard==null)require(meta["region"]=="nord-est" && meta["status"]=="research-pilot")
+                    else{
+                        val key=shard.payload.path.removePrefix("roads/").removeSuffix(".sqlite")
+                        require(meta["region"]==key && meta["status"]=="research-national-shard" &&
+                            meta["source_sha256"]==shard.source.sha256 && meta["source_timestamp"]==shard.source.timestamp)
+                    }
                     val hash=requireNotNull(meta["source_sha256"])
                     require(hash.matches(Regex("[0-9a-f]{64}")))
                     val stamp=Instant.parse(requireNotNull(meta["source_timestamp"])).toEpochMilli()
                     require(stamp>0)
-                    DatasetInfo(DatasetFormat.DRIVEROAD_V2_PILOT,"nord-est",stamp,"IT",hash)
+                    if(shard==null)DatasetInfo(DatasetFormat.DRIVEROAD_V2_PILOT,"nord-est",stamp,"IT",hash)
+                    else DatasetInfo(DatasetFormat.DRIVEROAD_V2_NATIONAL,"italy",stamp,"IT",hash)
                 }
                 else -> throw IllegalArgumentException("unsupported road database")
             }
+            require(shard==null || info.format==DatasetFormat.DRIVEROAD_V2_NATIONAL)
             return RoadDatasetReader(sql,info)
         }
     }
