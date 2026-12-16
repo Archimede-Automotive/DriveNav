@@ -149,7 +149,7 @@ internal class ActiveJourneyController(
   state.routeBusy.value=true;state.routeError.value=null
   state.routeJob.value=scope.launch{
    try{
-    val result=DriveRouter(app,store).calculate(request.tree,RoutePoint(from.lat,from.lon),RoutePoint(request.target.lat,request.target.lon),prefs,single=true,shortOnly=previous.origin=="distance",reference=previous.reference.takeIf{JourneyFeedbackPolicy.reuseReference(rerouteFailures)},heading=heading,requireFree=requireFree)
+    val result=DriveRouter(app,store).calculate(request.tree,RoutePoint(from.lat,from.lon),RoutePoint(request.target.lat,request.target.lon),prefs,single=true,shortOnly=previous.origin=="distance",reference=previous.reference.takeIf{JourneyFeedbackPolicy.reuseReference(rerouteFailures)},heading=heading,requireFree=requireFree,expectedGeneration=previous.generation)
     val validationStart=SystemClock.elapsedRealtime()
     if(active&&generation==state.routeGeneration.intValue){
      val choice=result.choices.firstOrNull();val next=choice?.route?.preview

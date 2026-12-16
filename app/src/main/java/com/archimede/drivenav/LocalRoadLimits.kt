@@ -45,7 +45,7 @@ internal object LocalRoadArchiveCatalog{
 }
 internal object LocalRoadLimits{
  fun directory(context:Context,spec:LocalRoadArchiveSpec)=File(File(context.noBackupFilesDir,"road-limits-local"),spec.region)
- fun hasArchive(context:Context)=LocalRoadArchiveCatalog.archives.any{File(directory(context,it),"active").isFile}
+ fun hasArchive(context:Context)=NationalRuntime.available(context)||LocalRoadArchiveCatalog.archives.any{File(directory(context,it),"active").isFile}
  private fun validate(path:java.nio.file.Path,spec:LocalRoadArchiveSpec){
   AndroidRoadSqlConnection.open(path).use{sql->sql.checkIntegrity();spec.verify(RoadDatasetReader.open(sql).info)}
  }
@@ -79,6 +79,15 @@ internal object LocalRoadLimits{
  }
  /** Each session belongs to one worker. Never infer a missing limit. */
  fun open(context:Context):Session?{
+  val national=NationalRuntime.acquire(context)
+  if(national!=null){
+   try{
+    val matcher=ContinuityMatcher(CandidateLookup{fix,radius,wall->
+     national.roads.query(fix.latitude,fix.longitude,radius,wall)
+    },curveAware=true)
+    return Session(listOf(national),matcher)
+   }catch(t:Throwable){national.close();throw t}
+  }
   val specs=LocalRoadArchiveCatalog.archives.filter{File(directory(context,it),"active").isFile}
   if(specs.isEmpty())return null
   val connections=mutableListOf<AndroidRoadSqlConnection>()
@@ -92,7 +101,7 @@ internal object LocalRoadLimits{
    return Session(connections,ContinuityMatcher(RegionalRoadReader(readers),curveAware=true))
   }catch(e:Exception){connections.asReversed().forEach{runCatching{it.close()}};throw e}
  }
- class Session(private val connections:List<AndroidRoadSqlConnection>,matcher:ContinuityMatcher):Closeable{
+ class Session(private val connections:List<Closeable>,matcher:ContinuityMatcher):Closeable{
   private val live=LiveRoadLimit(matcher)
   fun observe(fix:GpsFix,nowElapsedMs:Long,nowWallMs:Long):RoadLimit?{
    val result=live.observe(RoadFix(fix.lat,fix.lon,fix.accuracy.toDouble(),fix.elapsedNanos/1_000_000L,

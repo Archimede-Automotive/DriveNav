@@ -6,6 +6,8 @@ import btools.router.DriveNavHints
 import btools.router.OsmTrack
 import btools.router.VoiceHint
 import com.archimede.drivenav.localroad.RoadDatasetReader
+import com.archimede.drivenav.localroad.NationalRoutingSession
+import com.archimede.drivenav.localroad.CandidateBatch
 import com.archimede.drivenav.localroad.RegionalRoadReader
 import com.archimede.drivenav.localroad.VerifiedDatasetStore
 import com.archimede.drivenav.localroad.android.AndroidRoadSqlConnection
@@ -63,10 +65,14 @@ internal object RouteContinuityArchive {
     val sql=AndroidRoadSqlConnection.open(s.file.toPath());connections.add(sql)
     RoadDatasetReader.open(sql).also{s.spec.verify(it.info)}
    }
-   Session(connections,RegionalRoadReader(readers))
+   val regional=RegionalRoadReader(readers)
+   Session(connections,regional::query)
   }catch(_:Exception){connections.asReversed().forEach{runCatching{it.close()}};null}
  }
- class Session(private val connections:List<AndroidRoadSqlConnection>,private val reader:RegionalRoadReader):Closeable{
+ /** Borrow the same verified generation selected for routing. The router owns
+  * and closes it. No independent selection or fallback to regional archives. */
+ fun fromNational(national:NationalRoutingSession)=Session(emptyList(),national.roads::query)
+ class Session(private val connections:List<Closeable>,private val query:(Double,Double,Double,Long,Int)->CandidateBatch):Closeable{
   private var queries=0
   private var lookupNanos=0L
   fun proven(track:OsmTrack,hint:VoiceHint):Boolean{
@@ -79,7 +85,7 @@ internal object RouteContinuityArchive {
    val start=SystemClock.elapsedRealtimeNanos()
    return try{
     val wall=System.currentTimeMillis()
-    val batch=reader.query(node.lat,node.lon,12.0,wall,128)
+    val batch=query(node.lat,node.lon,12.0,wall,128)
     RouteContinuityPolicy.proven(point(i-1),node,point(i+1),batch,wall)
    }catch(_:Exception){false}
    finally{lookupNanos+=SystemClock.elapsedRealtimeNanos()-start}

@@ -26,6 +26,26 @@ class NationalGenerationTest{
  @Test fun researchAndIncompleteReviewNeverActivate(){
   assertFalse(gen('b',true).activationAllowed);assertFalse(gen('c',false,ready.copy(elevation=false)).activationAllowed)
  }
+ @Test fun sessionUsesSingleVerifiedGenerationAndRejectsResearch(){
+  val root=Files.createTempDirectory("national-session")
+  try{
+   val g=gen('b');val research=gen('c',true)
+   for(a in listOf(g,research))for(p in a.payloads){
+    val f=root.resolve(a.id).resolve(p.path);Files.createDirectories(f.parent);Files.write(f,bytes)
+   }
+   val store=NationalGenerationStore(root,listOf(g,research).associateBy{it.id})
+   fun open():NationalRoutingSession?=NationalRoutingSession.acquire(root,store){_,_->error("No query requested")}
+   assertNull(open())
+   reject{store.activate(research.id,false)}
+   store.activate(g.id,false)
+   requireNotNull(open()).use{session->
+    assertEquals(g.id,session.generation.id)
+    assertEquals(root.resolve(g.id).resolve("routing"),session.segments)
+   }
+   Files.write(root.resolve(g.id).resolve(road.path),"bad".toByteArray())
+   reject{open()}
+  }finally{root.toFile().deleteRecursively()}
+ }
  @Test fun pointerSwitchAndRollbackAndCorruption(){
   val root=Files.createTempDirectory("national-test")
   try{

@@ -15,6 +15,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.suspendCancellableCoroutine
+import com.archimede.drivenav.localroad.NationalRoutingSession
 
 internal data class RawRouteReference(val root:String,val target:RoutePoint,val prefs:RoutePrefs,val short:Boolean,val track:OsmTrack)
 internal data class RoutingTiming(val queueMs:Long=0,val setupMs:Long=0,val engineMs:Long=0,val totalMs:Long=0,val reused:Boolean=false,val fallback:Boolean=false,val failure:RouteFailure?=null)
@@ -58,7 +59,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
   val file=File(dir,"route-"+short+"-"+prefs.hashCode()+".brf")
   if(!file.isFile||file.readText()!=p)file.writeText(p);return file
  }
- suspend fun calculate(tree:Uri,from:RoutePoint,to:RoutePoint,prefs:RoutePrefs,onUpdate:(RouteBatch)->Unit={},single:Boolean=false,shortOnly:Boolean=false,reference:RawRouteReference?=null,heading:Int?=null,requireFree:Boolean=false):RouteBatch=suspendCancellableCoroutine{cont->
+ suspend fun calculate(tree:Uri,from:RoutePoint,to:RoutePoint,prefs:RoutePrefs,onUpdate:(RouteBatch)->Unit={},single:Boolean=false,shortOnly:Boolean=false,reference:RawRouteReference?=null,heading:Int?=null,requireFree:Boolean=false,expectedGeneration:String?=null):RouteBatch=suspendCancellableCoroutine{cont->
   RouteContinuityArchive.prepare(context)
   val queuedAt=SystemClock.elapsedRealtime()
   val active=AtomicReference<RoutingEngine?>(null)
@@ -67,10 +68,17 @@ internal class DriveRouter(private val context:Context,private val store:Library
    if(!cont.isActive)return@execute
    val workerAt=SystemClock.elapsedRealtime()
    var setupMs=0L;var engineMs=0L;var reused=false;var fallback=false;var failure:RouteFailure?=null
-   val roadContinuity=RouteContinuityArchive.open(context)
+   var national:NationalRoutingSession?=null
+   var roadContinuity:RouteContinuityArchive.Session?=null
    val result=try{
     val root=store.managedRoot(tree) ?: error("Installa le mappe da Mappe e dati offline: il motore usa i segmenti senza duplicarli.")
-    val segments=File(root,"routing")
+    national=NationalRuntime.acquire(context)
+    val generation=national?.generation?.id
+    require(RoutingGenerationPolicy.compatible(single,expectedGeneration,generation)){"Segmento cartografico cambiato: termina il viaggio prima di aggiornare"}
+    val segments=national?.segments?.toFile()?:File(root,"routing")
+    val routingRoot=segments.parentFile!!.canonicalPath
+    roadContinuity=if(national!=null)RouteContinuityArchive.fromNational(requireNotNull(national))
+                   else RouteContinuityArchive.open(context)
     require(from.valid()&&to.valid()&&from!=to){"Partenza e destinazione non valide"}
     for(point in listOf(from,to)){
      val file=File(segments,RoutingModels.segment(point))
@@ -108,8 +116,8 @@ internal class DriveRouter(private val context:Context,private val store:Library
       val linkTags=DriveNavHints.linkTags(t)
       val hints=DriveNavHints.read(t).mapNotNull{h->runCatching{RouteManeuver(h.index,h.endIndex,ManeuverKind.valueOf(h.kind),h.exit,roundaboutClockwise(route,h.index,h.endIndex,h.clockwise),roundaboutExitAngle(route,h.index,h.endIndex),motorwayExit(linkTags,h.index))}.getOrNull()}
       val nextRaw=e.foundRawTrack?.takeIf{!it.isDirty&&it.endPoint!=null&&it.nodes.size in 2..200_000}
-      val retained=nextRaw?.let{RawRouteReference(root.canonicalPath,to,p,short,it)}
-      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time},hints,linkTags.map{RoadIntelligence.limit(it)}),paid,complete,if(short)"distance" else "time",retained))
+      val retained=nextRaw?.let{RawRouteReference(routingRoot,to,p,short,it)}
+      candidates.add(RouteCandidate(RoutePreview(route,t.distance,t.totalSeconds,t.nodes.map{it.time},hints,linkTags.map{RoadIntelligence.limit(it)}),paid,complete,if(short)"distance" else "time",retained,generation))
       failure=null
       if(raw!=null)reused=rc.driveNavReferenceUsed
      }finally{
@@ -119,7 +127,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
       if(single)android.util.Log.d("DriveNavReroute","engineAttempt="+(if(raw!=null)"reference" else if(forceHeading&&heading!=null)"heading" else "full")+" ms="+elapsed+" timeout="+timedOut.get()+" acceptedCandidate="+candidates.isNotEmpty()+" failure="+failure)
      }
     }
-    val reusable=reference?.takeIf{single&&it.root==root.canonicalPath&&it.target==to&&it.short==shortOnly&&!it.track.isDirty&&
+    val reusable=reference?.takeIf{single&&it.root==routingRoot&&it.target==to&&it.short==shortOnly&&!it.track.isDirty&&
      (it.prefs==prefs||(requireFree&&prefs.toll&&it.prefs==prefs.copy(toll=false)))}
     if(reusable!=null){
      run(shortOnly,reusable.prefs,raw=reusable)
@@ -147,7 +155,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
    }catch(e:Exception){RouteBatch(emptyList(),if(e is IllegalStateException || e is IllegalArgumentException)e.message?.takeIf{it.startsWith("Installa")||it.startsWith("Segmento")||it.startsWith("Partenza")} ?: "Calcolo non riuscito. Controlla libreria e preferenze." else "Calcolo non riuscito. Controlla libreria e preferenze.")}
    catch(_:OutOfMemoryError){RouteBatch(emptyList(),"Memoria insufficiente per il calcolo")}
    catch(_:LinkageError){RouteBatch(emptyList(),"Motore di calcolo non disponibile")}
-   finally{roadContinuity?.close()}
+   finally{try{roadContinuity?.close()}finally{national?.close()}}
    val timing=RoutingTiming(workerAt-queuedAt,setupMs,engineMs,SystemClock.elapsedRealtime()-queuedAt,reused,fallback,failure)
    if(cont.isActive)cont.resumeWith(Result.success(result.copy(timing=timing)))
   }
