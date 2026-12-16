@@ -50,8 +50,8 @@ jobs:
                   (w/"old"/t["file"]).write_bytes(f)
           PY
           rm "$w/research.zip"
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --retry 1 --max-time 5400 --max-filesize 2261648481 https://download.geofabrik.de/europe/italy/italy-261213.osm.pbf -o "$w/source.pbf"
-          python scripts/national-rd5/source_contract.py verify "$w/sealed.json" "$w/source.pbf"
+          bash -n scripts/national-rd5/acquire_sealed_source.sh
+          bash scripts/national-rd5/acquire_sealed_source.sh "$w/sealed.json" "$w/source.pbf"
       - name: Acquire and seal terrain data for occupied source cells
         run: |
           set -euo pipefail
