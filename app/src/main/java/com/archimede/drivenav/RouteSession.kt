@@ -15,6 +15,7 @@ internal class RouteState{
  val routePartial=mutableStateOf(false)
  val routeJob=mutableStateOf<Job?>(null)
  val routeFollowing=mutableStateOf(false)
+ val nationalUpdating=mutableStateOf(false)
  val overview=mutableStateOf(false)
  val arrivalNotice=mutableStateOf<ArrivalNotice?>(null)
  val initialJourneySeconds=mutableIntStateOf(0)

@@ -68,10 +68,12 @@ internal class DriveRouter(private val context:Context,private val store:Library
    if(!cont.isActive)return@execute
    val workerAt=SystemClock.elapsedRealtime()
    var setupMs=0L;var engineMs=0L;var reused=false;var fallback=false;var failure:RouteFailure?=null
+   var dataLease:java.io.Closeable?=null
    var national:NationalRoutingSession?=null
    var roadContinuity:RouteContinuityArchive.Session?=null
    val result=try{
     val root=store.managedRoot(tree) ?: error("Installa le mappe da Mappe e dati offline: il motore usa i segmenti senza duplicarli.")
+    dataLease=NationalRuntime.lease()
     national=NationalRuntime.acquire(context)
     val generation=national?.generation?.id
     require(RoutingGenerationPolicy.compatible(single,expectedGeneration,generation)){"Segmento cartografico cambiato: termina il viaggio prima di aggiornare"}
@@ -155,7 +157,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
    }catch(e:Exception){RouteBatch(emptyList(),if(e is IllegalStateException || e is IllegalArgumentException)e.message?.takeIf{it.startsWith("Installa")||it.startsWith("Segmento")||it.startsWith("Partenza")} ?: "Calcolo non riuscito. Controlla libreria e preferenze." else "Calcolo non riuscito. Controlla libreria e preferenze.")}
    catch(_:OutOfMemoryError){RouteBatch(emptyList(),"Memoria insufficiente per il calcolo")}
    catch(_:LinkageError){RouteBatch(emptyList(),"Motore di calcolo non disponibile")}
-   finally{try{roadContinuity?.close()}finally{national?.close()}}
+   finally{try{roadContinuity?.close()}finally{try{national?.close()}finally{dataLease?.close()}}}
    val timing=RoutingTiming(workerAt-queuedAt,setupMs,engineMs,SystemClock.elapsedRealtime()-queuedAt,reused,fallback,failure)
    if(cont.isActive)cont.resumeWith(Result.success(result.copy(timing=timing)))
   }

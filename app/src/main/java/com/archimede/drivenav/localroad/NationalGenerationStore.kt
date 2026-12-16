@@ -12,6 +12,23 @@ import java.nio.file.StandardOpenOption
 internal class NationalGenerationStore(private val root:Path,private val trusted:Map<String,NationalGeneration>){
  init{Files.createDirectories(root);require(trusted.all{(id,g)->id==g.id})}
  private val pointer=root.resolve("national-active")
+ // Process-only digest attestations. Never persist these as a trust root.
+ // Reuse only on a filesystem exposing device, inode, modification AND
+ // change time. Otherwise the full hash is checked on every acquisition.
+ private val verified=HashMap<Path,Pair<String,Map<String,Any>>>()
+ private fun stamp(f:Path):Map<String,Any>?=runCatching{
+  val a=Files.readAttributes(f,"unix:dev,ino,size,lastModifiedTime,ctime",java.nio.file.LinkOption.NOFOLLOW_LINKS)
+  a.takeIf{it.keys.containsAll(listOf("dev","ino","size","lastModifiedTime","ctime"))&&it.values.all{v->v!=null}}
+ }.getOrNull()
+ private fun hash(f:Path,p:NationalPayload,reuse:Boolean,cache:Boolean){
+  val before=stamp(f)
+  if(reuse&&before!=null&&verified[f]==(p.sha256 to before))return
+  require(Files.size(f)==p.bytes&&Files.newInputStream(f).use{Integrity.verify(it,p.sha256,p.bytes)})
+  val after=stamp(f)
+  if(before!=null)require(before==after){"File changed during verification"}
+  if(cache&&after!=null)verified[f]=p.sha256 to after
+  else verified.remove(f)
+ }
  private data class Selection(val current:String,val previous:String?)
  private fun selection():Selection?{
   if(!Files.exists(pointer))return null
@@ -21,12 +38,13 @@ internal class NationalGenerationStore(private val root:Path,private val trusted
   require(rows[1]!=rows[0])
   return Selection(rows[0],rows[1].ifEmpty{null})
  }
- private fun verify(id:String):NationalGeneration{
+ private fun verify(id:String,reuse:Boolean=false):NationalGeneration{
   val g=requireNotNull(trusted[id]);require(g.activationAllowed){"National generation not authorized"}
-  verifyFiles(root.resolve(id),g)
+  if(!reuse)verified.clear()
+  verifyFiles(root.resolve(id),g,reuse)
   return g
  }
- private fun verifyFiles(dir:Path,g:NationalGeneration){
+ private fun verifyFiles(dir:Path,g:NationalGeneration,reuse:Boolean=false){
   require(Files.isDirectory(dir)&&!Files.isSymbolicLink(dir))
   val actual=Files.walk(dir).use{stream->stream.filter{Files.isRegularFile(it)||Files.isSymbolicLink(it)}
    .map{dir.relativize(it).toString().replace(java.io.File.separatorChar,'/')}.collect(java.util.stream.Collectors.toSet())}
@@ -34,7 +52,8 @@ internal class NationalGenerationStore(private val root:Path,private val trusted
   for(p in g.payloads){
    val f=dir.resolve(p.path)
    require(!Files.isSymbolicLink(f)&&f.toRealPath()==f.toAbsolutePath().normalize())
-   require(Files.size(f)==p.bytes&&Files.newInputStream(f).use{Integrity.verify(it,p.sha256,p.bytes)})
+   require(Files.size(f)==p.bytes)
+   hash(f,p,reuse,dir==root.resolve(g.id))
   }
  }
  /** Stage all expanded payloads on the same filesystem; verify schema/version
@@ -98,10 +117,17 @@ internal class NationalGenerationStore(private val root:Path,private val trusted
  @Synchronized fun rollback(journeyActive:Boolean){
   require(!journeyActive)
   val old=requireNotNull(selection())
-  val previous=requireNotNull(old.previous)
+  val previous=old.previous
+  if(previous==null){
+   // First national installation: the old managed library remains untouched.
+   // Removing the single pointer atomically returns to that legacy library.
+   Files.delete(pointer);verified.clear();return
+  }
   verify(previous)
   write(Selection(previous,old.current))
  }
- /** Full verification on session acquisition, never on every GPS fix. */
- @Synchronized fun active():NationalGeneration?=selection()?.let{verify(it.current)}
+ /** Cold acquisition and activation hash the complete generation. Warm
+  * acquisitions may reuse process-only attestations for unchanged private files.
+  * The catalog still controls every path, byte count and hash. */
+ @Synchronized fun active():NationalGeneration?=selection()?.let{verify(it.current,true)}
 }

@@ -119,6 +119,7 @@ class MainActivity:ComponentActivity(){
  var filterDialog by remember{mutableStateOf(false)}
  var departurePulse by remember{mutableIntStateOf(0)}
  var routeFollowing by session.routeFollowing
+ var nationalUpdating by session.nationalUpdating
  var endDialog by remember{mutableStateOf(false)}
  var overview by session.overview
  var arrivalNotice by session.arrivalNotice
@@ -166,6 +167,7 @@ class MainActivity:ComponentActivity(){
  var localCameraMessage by remember{mutableStateOf<String?>(null)}
  LaunchedEffect(localCameraRevision){
   RouteContinuityArchive.prepare(context)
+  withContext(Dispatchers.IO){runCatching{NationalRuntime.prepare(context)}}
   localCameraReady=withContext(Dispatchers.IO){runCatching{LocalCameraArchive.summary(LocalCameraDownload.directory(context))!=null}.getOrDefault(false)}
   localSignalReady=withContext(Dispatchers.IO){
    OfflineAreaCatalog.packs.filter{it.kind==OfflinePackKind.SIGNALS}.filter{pack->
@@ -235,7 +237,7 @@ class MainActivity:ComponentActivity(){
  var exitInfo by remember(activePreview,rawManeuver?.hint?.index){mutableStateOf<HighwayExit?>(null)}
  val maneuver=rawManeuver?.let{it.copy(hint=it.hint.copy(highway=exitInfo))}
  val localRoadReady=remember(localCameraRevision){LocalRoadLimits.hasArchive(context)}
- val freeDriveActive=freeDriveLimits&&gpsEnabled&&gpsPermission&&!routeFollowing&&screen=="map"&&!searchOpen&&!inPip
+ val freeDriveActive=!nationalUpdating&&freeDriveLimits&&gpsEnabled&&gpsPermission&&!routeFollowing&&screen=="map"&&!searchOpen&&!inPip
  val localFreeLimit=rememberLocalFreeDriveLimit(gps,freeDriveActive&&localRoadReady,localCameraRevision,voice,speedAlertMode,speedAlertVolume,approximateSpeedWarning)
  val freeLimit=localFreeLimit
  val roadLimit=if(!routeFollowing)freeLimit else if(progressState==ProgressState.ON_ROUTE&&!routeBusy&&session.trackedPreview===activePreview&&SpeedAdvisoryPolicy.currentMatch(gps.fix,routeProgress?.elapsedNanos,android.os.SystemClock.elapsedRealtimeNanos()))tracker?.limit(routeProgress)else null
@@ -253,6 +255,7 @@ class MainActivity:ComponentActivity(){
  }
  fun clearRoute(){if(routeFollowing)JourneyRegistry.stop(context);voice?.stop();pendingRoute=false;endDialog=false;overview=false;gestureActive=false;showDrivingControls=false;arrivalNotice=null;departurePulse=0;routeGeneration++;routeJob?.cancel();routeBusy=false;routes=emptyList();chosen=0;routeFollowing=false;routeError=null;routePartial=false;routeProgress=null;progressState=ProgressState.WAITING;session.trackedPreview=null}
  fun calculateRoute(){
+  if(nationalUpdating)return
   val destination=target?:return
   val from=gps.fix
   val tree=uri
@@ -277,6 +280,7 @@ class MainActivity:ComponentActivity(){
  LaunchedEffect(pendingRoute,gps.fix,screen){if(pendingRoute&&screen=="map"&&gps.fix?.let{it.accuracy<=35f}==true)calculateRoute()}
  LaunchedEffect(pendingRoute){if(pendingRoute){delay(45000);pendingRoute=false;routeError="Posizione non ancora precisa. Riprova all’aperto con GPS attivo."}}
  fun startRoute(){
+  if(nationalUpdating)return
   val tree=uri?:return
   val destination=target?:return
   val choice=routes.getOrNull(chosen)?:return
@@ -301,7 +305,7 @@ class MainActivity:ComponentActivity(){
  var showCredit by rememberSaveable{mutableStateOf(true)}
  LaunchedEffect(Unit){delay(6500);showCredit=false}
  fun downloadItaly(){
-  if(importing||verifying||localCameraBusy||routeFollowing||routeBusy)return
+  if(nationalUpdating||importing||verifying||localCameraBusy||routeFollowing||routeBusy)return
   importing=true;importProgress=0f;importMessage="Preparazione download Italia…"
   importJob=scope.launch{
    try{
@@ -312,6 +316,25 @@ class MainActivity:ComponentActivity(){
    }catch(e:CancellationException){importMessage="Download annullato. Dati precedenti conservati.";throw e}
    catch(e:Exception){importMessage="Download non riuscito: "+(e.message?.take(160)?:"controlla spazio e connessione")+". Dati precedenti conservati."}
    finally{importing=false}
+  }
+ }
+ fun changeNational(rollback:Boolean){
+  if(nationalUpdating||importing||verifying||localCameraBusy||routeFollowing||routeBusy||screen!="settings")return
+  if(JourneyRegistry.pending!=null||JourneyRegistry.controller!=null)return
+  val plan=NationalRuntime.installPlan()
+  if(!rollback&&plan==null)return
+  clearRoute();target=null
+  nationalUpdating=true;importing=true;importProgress=0f
+  importMessage=if(rollback)"Ripristino cartografia precedente…" else "Aggiornamento dati stradali…"
+  importJob=scope.launch{
+   try{
+    if(rollback)NationalRuntime.rollback(context)
+    else NationalRuntime.update(context,requireNotNull(plan)){importProgress=it}
+    revision++;localCameraRevision++
+    importMessage=if(rollback)"Cartografia precedente ripristinata." else "Dati stradali aggiornati e verificati."
+   }catch(e:CancellationException){importMessage="Operazione annullata.";throw e}
+   catch(e:Exception){importMessage="Aggiornamento non riuscito: "+(e.message?.take(160)?:"verifica dati e spazio libero")}
+   finally{nationalUpdating=false;importing=false}
   }
  }
  val solar=rememberSolarSchedule(gps.fix,gpsEnabled)
@@ -377,6 +400,10 @@ class MainActivity:ComponentActivity(){
            else {
             Text("Le mappe già installate restano attive. Nessun nuovo download necessario.",style=MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick={downloadItaly()},enabled=!importing&&!verifying&&!localCameraBusy&&!routeFollowing&&!routeBusy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Riscarica Italia (2,70 GB)")}
+           }
+           if(installed&&NationalRuntime.installPlan()!=null){
+            OutlinedButton(onClick={changeNational(false)},enabled=!importing&&!verifying&&!localCameraBusy&&!routeFollowing&&!routeBusy&&!nationalUpdating,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Aggiorna dati stradali")}
+            if(NationalRuntime.available(context))OutlinedButton(onClick={changeNational(true)},enabled=!importing&&!verifying&&!localCameraBusy&&!routeFollowing&&!routeBusy&&!nationalUpdating,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Ripristina dati precedenti")}
            }
            if(importing){
             if(importProgress<0f)LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator(progress={importProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())

@@ -79,17 +79,21 @@ internal object LocalRoadLimits{
  }
  /** Each session belongs to one worker. Never infer a missing limit. */
  fun open(context:Context):Session?{
+  val lease=NationalRuntime.lease()
+  try{return openLeased(context,lease)}catch(t:Throwable){lease.close();throw t}
+ }
+ private fun openLeased(context:Context,lease:Closeable):Session?{
   val national=NationalRuntime.acquire(context)
   if(national!=null){
    try{
     val matcher=ContinuityMatcher(CandidateLookup{fix,radius,wall->
      national.roads.query(fix.latitude,fix.longitude,radius,wall)
     },curveAware=true)
-    return Session(listOf(national),matcher)
+    return Session(listOf(lease,national),matcher)
    }catch(t:Throwable){national.close();throw t}
   }
   val specs=LocalRoadArchiveCatalog.archives.filter{File(directory(context,it),"active").isFile}
-  if(specs.isEmpty())return null
+  if(specs.isEmpty()){lease.close();return null}
   val connections=mutableListOf<AndroidRoadSqlConnection>()
   try{
    val readers=specs.map{spec->
@@ -98,7 +102,7 @@ internal object LocalRoadLimits{
     connections.add(sql)
     RoadDatasetReader.open(sql).also{spec.verify(it.info)}
    }
-   return Session(connections,ContinuityMatcher(RegionalRoadReader(readers),curveAware=true))
+   return Session(listOf(lease)+connections,ContinuityMatcher(RegionalRoadReader(readers),curveAware=true))
   }catch(e:Exception){connections.asReversed().forEach{runCatching{it.close()}};throw e}
  }
  class Session(private val connections:List<Closeable>,matcher:ContinuityMatcher):Closeable{

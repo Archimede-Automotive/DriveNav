@@ -4,27 +4,54 @@ import android.content.Context
 import com.archimede.drivenav.localroad.*
 import com.archimede.drivenav.localroad.android.AndroidRoadSqlConnection
 import java.io.File
+import java.io.Closeable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** Only a reviewed, compiled-in catalog can enable the national runtime.
- * The current research archive is intentionally NOT authorized. Never read a
- * download-supplied approval flag. No network or public activation path here. */
+ * Current research data is intentionally NOT authorized. Never read a
+ * download-supplied approval flag. All operations use the same process gate. */
 internal object NationalRuntime {
- private val approved:Map<String,NationalGeneration> = emptyMap()
+ private val plans:List<NationalInstallPlan> = emptyList()
+ private val approved=plans.associate{it.generation.id to it.generation}
+ private val gate=NationalUseGate()
+ private var cachedStore:NationalGenerationStore?=null
  private fun root(context:Context)=File(context.noBackupFilesDir,"national-generations")
+ @Synchronized private fun store(context:Context):NationalGenerationStore=
+  cachedStore?:NationalGenerationStore(root(context).toPath(),approved).also{cachedStore=it}
+ fun installPlan():NationalInstallPlan?=plans.singleOrNull()
  fun available(context:Context):Boolean =
   approved.isNotEmpty()&&File(root(context),"national-active").isFile
+ fun lease():Closeable=gate.acquire()
 
- /** Run off Main. If a selected national generation cannot be verified, throw:
-  * callers must not silently mix legacy roads or tiles with it. When no approved
-  * catalog exists, legacy behavior is exactly unchanged. */
+ /** Optional background warm verification. No change to active selection. */
+ fun prepare(context:Context){
+  if(approved.isEmpty())return
+  lease().use{store(context).active()}
+ }
+ /** Caller holds a read lease until the acquired session is closed. */
  fun acquire(context:Context):NationalRoutingSession?{
   if(approved.isEmpty())return null
-  val root=root(context).toPath()
-  val store=NationalGenerationStore(root,approved)
-  return NationalRoutingSession.acquire(root,store){path,shard->
+  return NationalRoutingSession.acquire(root(context).toPath(),store(context)){path,shard->
    val db=AndroidRoadSqlConnection.open(path)
    try{NationalShardLookup.Handle(RoadDatasetReader.openNational(db,shard),db)}
    catch(t:Throwable){db.close();throw t}
   }
+ }
+ /** Host must reserve the process-wide UI update state before calling;
+  * active journeys are forbidden. Existing readers may finish staging but
+  * pointer switch requires every read lease to be closed. */
+ suspend fun update(context:Context,plan:NationalInstallPlan,progress:(Float)->Unit)=withContext(Dispatchers.IO){
+  require(plan in plans)
+  val s=store(context)
+  NationalInstaller(context,s,root(context)).stage(plan,progress)
+  currentCoroutineContext().ensureActive()
+  gate.exclusive{s.activate(plan.generation.id,false)}
+ }
+ suspend fun rollback(context:Context)=withContext(Dispatchers.IO){
+  require(approved.isNotEmpty())
+  gate.exclusive{store(context).rollback(false)}
  }
 }

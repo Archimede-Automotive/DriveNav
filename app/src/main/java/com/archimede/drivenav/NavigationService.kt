@@ -23,7 +23,7 @@ internal object JourneyRegistry {
  var pending:JourneyRequest?=null
  var controller:ActiveJourneyController?=null
  fun start(context:Context,request:JourneyRequest):Boolean{
-  if(pending!=null||controller!=null||state.routeFollowing.value||!preciseGpsAllowed(context))return false
+  if(state.nationalUpdating.value||pending!=null||controller!=null||state.routeFollowing.value||!preciseGpsAllowed(context))return false
   state.routeGeneration.intValue++;state.routeJob.value?.cancel();state.routeJob.value=null
   state.routes.value=listOf(request.choice);state.chosen.intValue=0;state.target.value=request.target
   state.initialJourneySeconds.intValue=request.choice.route.preview.seconds

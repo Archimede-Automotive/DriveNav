@@ -68,6 +68,26 @@ class NationalGenerationTest{
    reject{open()}
   }finally{root.toFile().deleteRecursively()}
  }
+ @Test fun initialRollbackReturnsToLegacyAndPreservesFiles(){
+  val root=Files.createTempDirectory("national-legacy")
+  try{
+   val g=gen('b')
+   val store=NationalGenerationStore(root,mapOf(g.id to g))
+   store.stage(g.id,{bytes.inputStream()},{_,_->})
+   store.activate(g.id,false);assertEquals(g.id,store.active()!!.id)
+   reject{store.rollback(true)}
+   store.rollback(false);assertNull(store.active())
+   assertTrue(Files.exists(root.resolve(g.id).resolve(tile.path)))
+   store.activate(g.id,false);assertEquals(g.id,store.active()!!.id)
+   // Same-size tampering, even with original mtime restored, is detected
+   // using change time or full hashing when reliable stamps are unavailable.
+   val file=root.resolve(g.id).resolve(road.path)
+   val original=Files.getLastModifiedTime(file)
+   Files.write(file,"modified".toByteArray())
+   Files.setLastModifiedTime(file,original)
+   reject{store.active()}
+  }finally{root.toFile().deleteRecursively()}
+ }
  @Test fun pointerSwitchAndRollbackAndCorruption(){
   val root=Files.createTempDirectory("national-test")
   try{
