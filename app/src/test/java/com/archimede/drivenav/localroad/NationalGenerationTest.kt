@@ -26,6 +26,28 @@ class NationalGenerationTest{
  @Test fun researchAndIncompleteReviewNeverActivate(){
   assertFalse(gen('b',true).activationAllowed);assertFalse(gen('c',false,ready.copy(elevation=false)).activationAllowed)
  }
+ @Test fun stageIsAtomicAndDoesNotActivate(){
+  val root=Files.createTempDirectory("national-stage")
+  try{
+   val g=gen('b');val next=gen('c');val research=gen('d',true)
+   val store=NationalGenerationStore(root,listOf(g,next,research).associateBy{it.id})
+   fun input(p:NationalPayload)=bytes.inputStream()
+   var validated=0
+   store.stage(g.id,::input,{_,_->validated++})
+   assertEquals(2,validated);assertNull(store.active())
+   store.activate(g.id,false);assertEquals(g.id,store.active()!!.id)
+   reject{store.stage(next.id,{p->if(p.path.startsWith("roads/"))"tampered".byteInputStream() else bytes.inputStream()},{_,_->})}
+   assertFalse(Files.exists(root.resolve(next.id)))
+   assertEquals(g.id,store.active()!!.id)
+   reject{store.stage(research.id,::input,{_,_->})}
+   reject{store.stage(next.id,::input,{_,p->require(!p.path.startsWith("roads/"))})}
+   assertFalse(Files.exists(root.resolve(next.id)))
+   store.stage(next.id,::input,{_,_->})
+   assertEquals(g.id,store.active()!!.id)
+   store.activate(next.id,false);assertEquals(next.id,store.active()!!.id)
+   store.rollback(false);assertEquals(g.id,store.active()!!.id)
+  }finally{root.toFile().deleteRecursively()}
+ }
  @Test fun sessionUsesSingleVerifiedGenerationAndRejectsResearch(){
   val root=Files.createTempDirectory("national-session")
   try{
