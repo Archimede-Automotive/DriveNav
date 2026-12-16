@@ -2,6 +2,7 @@
 Derive public road fixtures from actual DB edges, count geographic tile coverage
 and exercise connections/access without modifying data or relaxing restrictions."""
 import pathlib,sys,zipfile,json,hashlib,gzip,sqlite3,math,collections
+from audit_tags import decode_tags
 archive,out=map(pathlib.Path,sys.argv[1:])
 EXPECTED="a099c9552897b89e6399e6e0254b75aaa8efff73704de96f3a8ea0c82b697f56"
 with archive.open("rb") as f:assert hashlib.file_digest(f,"sha256").hexdigest()==EXPECTED
@@ -62,22 +63,22 @@ with zipfile.ZipFile(archive) as z:
                 if a in available and b in available:covered+=n
             south,west,north,east=s["bounds"]
             if south<=44.97 and north>=44.93 and west<=11.01 and east>=10.94:
-                for wid,t in db.execute("SELECT id,tags_json FROM way WHERE id IN (73851088,108020001,110317420,235193073,422966378,423074299)"):
+                for wid,highway,t in db.execute("SELECT id,highway,tags_json FROM way WHERE id IN (73851088,108020001,110317420,235193073,422966378,423074299)"):
                     assert wid not in ways
                     geom=build_geom(list(db.execute("SELECT seq,from_node,to_node,ay,ax,by,bx FROM edge WHERE way_id=? ORDER BY seq",(wid,))))
                     assert geom is not None
-                    ways[wid]=(json.loads(t),*geom)
+                    ways[wid]=(decode_tags(highway,t),*geom)
                 # Select adjacent public ways using endpoint node IDs; include nearby candidates
                 # only, no residential addresses, GPS trace or personal route.
-                for wid,t in db.execute("SELECT DISTINCT w.id,w.tags_json FROM way w JOIN edge e ON e.way_id=w.id WHERE min(e.ay,e.by)<=449700000 AND max(e.ay,e.by)>=449300000 AND min(e.ax,e.bx)<=110100000 AND max(e.ax,e.bx)>=109400000"):
-                    tags=json.loads(t)
+                for wid,highway,t in db.execute("SELECT DISTINCT w.id,w.highway,w.tags_json FROM way w JOIN edge e ON e.way_id=w.id WHERE min(e.ay,e.by)<=449700000 AND max(e.ay,e.by)>=449300000 AND min(e.ax,e.bx)<=110100000 AND max(e.ax,e.bx)>=109400000"):
+                    tags=decode_tags(highway,t)
                     if wid in ids or not validtags(tags):continue
                     geom=build_geom(list(db.execute("SELECT seq,from_node,to_node,ay,ax,by,bx FROM edge WHERE way_id=? ORDER BY seq",(wid,))))
                     if geom and sum(dist(a,b) for a,b in zip(geom[0],geom[0][1:]))>=30:near[wid]=(tags,*geom)
             if seam is None and south<45<north:
-                rows=db.execute("SELECT e.ay,e.ax,e.by,e.bx,w.tags_json FROM edge e JOIN way w ON w.id=e.way_id WHERE ((e.ay<450000000 AND e.by>=450000000) OR (e.by<450000000 AND e.ay>=450000000)) AND abs(e.by-e.ay)>3000 LIMIT 2000")
-                for ay,ax,by,bx,t in rows:
-                    if validtags(json.loads(t)) and tile(ay,ax)!=tile(by,bx) and tile(ay,ax) in available and tile(by,bx) in available:
+                rows=db.execute("SELECT e.ay,e.ax,e.by,e.bx,w.highway,w.tags_json FROM edge e JOIN way w ON w.id=e.way_id WHERE ((e.ay<450000000 AND e.by>=450000000) OR (e.by<450000000 AND e.ay>=450000000)) AND abs(e.by-e.ay)>3000 LIMIT 2000")
+                for ay,ax,by,bx,highway,t in rows:
+                    if validtags(decode_tags(highway,t)) and tile(ay,ax)!=tile(by,bx) and tile(ay,ax) in available and tile(by,bx) in available:
                         a,b=point(ay,ax),point(by,bx)
                         if dist(a,b)>45:
                             seam=(tuple(a[i]+.1*(b[i]-a[i]) for i in range(2)),tuple(a[i]+.9*(b[i]-a[i]) for i in range(2)));break
@@ -93,6 +94,8 @@ cases=[]
 def add(name,a,b,kind):
     if dist(a,b)>=15:cases.append((name,*a,*b,kind))
 free={k:v for k,v in ways.items() if validtags(v[0])}
+assert len(free)==5, ("Expected five previously verified unrestricted ways", sorted(free))
+print("STOFFI_FREE_FIXTURES",sorted(free),flush=True)
 # Connect real same-name ways sharing an actual endpoint node.
 for i,(_,a,af,at) in sorted(free.items()):
     for j,(_,b,bf,bt) in sorted(free.items()):

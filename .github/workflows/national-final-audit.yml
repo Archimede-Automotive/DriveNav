@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Validate v2 schema decoder before downloading data
+        run: python -m unittest discover -s scripts/national-rd5 -p test_audit_tags.py -v
       - name: Recover immutable national data (no rebuild)
         run: |
           set -euo pipefail
