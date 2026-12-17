@@ -1,4 +1,4 @@
-name: Public endpoint diagnostic (Pisa-Lucca)
+name: Lucca single-road topology evidence (not release gate)
 on:
   push:
     branches: [audit/lucca-endpoint-20261217]
@@ -6,9 +6,9 @@ permissions:
   contents: read
   actions: read
 jobs:
-  audit:
+  evidence:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -22,66 +22,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Compile all diagnostics before retrieving large data
+      - name: Compile only new diagnostic
         run: |
           set -euo pipefail
-          bash -n scripts/national-rd5/build_elevation_rd5.sh
+          w="$RUNNER_TEMP/target"
+          mkdir -p "$w/classes"
+          python -m py_compile scripts/national-rd5/target_topology.py
           bash scripts/prepare_drivenav_brouter.sh
-          w="$RUNNER_TEMP/recovery"
-          mkdir -p "$w"/{classes,old,new}
           python scripts/national-rd5/profiles.py "$w/profiles"
-          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/classes" scripts/national-rd5/AlignedDirectionCheck.java scripts/national-rd5/NamedRoadCheck.java scripts/national-rd5/ElevationRouteAudit.java scripts/national-rd5/EndpointRoadAudit.java
-      - name: Verify recovered graph and reuse previous sealed fixtures
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/classes" scripts/national-rd5/ElevationRouteAudit.java scripts/national-rd5/TargetTopologyAudit.java
+      - name: Recover flat graph only and inspect exact road connectivity
         run: |
           set -euo pipefail
-          w="$RUNNER_TEMP/recovery"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17132549472/zip" > "$w/terrain.zip"
-          printf '%s  %s\n' 8e08830c121b26e67ce96225f273275587da796ffa10d0624cfb4601e77e4922 "$w/terrain.zip" | sha256sum -c -
+          w="$RUNNER_TEMP/target"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16978375581/zip" > "$w/old.zip"
-          printf '%s  %s\n' a099c9552897b89e6399e6e0254b75aaa8efff73704de96f3a8ea0c82b697f56 "$w/old.zip" | sha256sum -c -
-          python - "$w" <<'PY'
-          import hashlib,json,pathlib,sys,zipfile
-          w=pathlib.Path(sys.argv[1])
-          sha="78943814900fec53086df1ecb7cbea5561572485b09a383ad6987436765dd4af"
-          with zipfile.ZipFile(w/"terrain.zip") as z, zipfile.ZipFile(w/"old.zip") as o:
-              m=json.loads(z.read("rd5/research-manifest.json"))
-              old=json.loads(o.read("rd5/research-manifest.json"))
-              assert m["source"]["sha256"]==old["source"]["sha256"]==sha
-              assert m["source"]["replication_timestamp"]==old["source"]["replication_timestamp"]=="2026-12-13T21:20:59Z"
-              assert m["status"]=="RESEARCH_ONLY_NOT_INSTALLABLE" and not m["publication_allowed"]
-              assert hashlib.sha256(z.read("dem.json")).hexdigest()==m["elevation_manifest_sha256"]
-              for n in ("fixtures.tsv","stoffi.tsv"):(w/n).write_bytes(o.read(n))
-              assert len(m["tiles"])==len(old["tiles"])==14
-              assert {t["file"] for t in m["tiles"]}=={t["file"] for t in old["tiles"]}
-              for archive,manifest,dest in [(z,m,"new"),(o,old,"old")]:
-                  for t in manifest["tiles"]:
-                      name=t["file"]
-                      assert pathlib.Path(name).name==name and name.endswith(".rd5")
-                      data=archive.read("rd5/segments/"+name)
-                      assert len(data)==t["bytes"] and hashlib.sha256(data).hexdigest()==t["sha256"]
-                      (w/dest/name).write_bytes(data)
-              print("RECOVERED_RD5_HASHES_PASS",len(m["tiles"]))
-          PY
-          cat > "$w/CheckRd5.java" <<'JAVA'
-          import java.io.File;
-          import btools.mapaccess.PhysicalFile;
-          public class CheckRd5 {
-            public static void main(String[] args) throws Exception {
-              if(args.length!=28) throw new AssertionError("Expected 28 old/new tiles");
-              for(String arg:args){
-                File f=new File(arg);
-                if(f.length()<=1024||PhysicalFile.checkVersionIntegrity(f)!=11)throw new AssertionError(f.toString());
-              }
-              System.out.println("RD5_VERSION_INTEGRITY_PASS "+args.length);
-            }
-          }
-          JAVA
-          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/classes" "$w/CheckRd5.java"
-          java -cp "$w/classes:app/libs/brouter-core-pinned.jar" CheckRd5 "$w"/new/*.rd5 "$w"/old/*.rd5
-      - name: Diagnose actual accessible endpoint candidates, retain original failing sample
-        run: |
-          set -euo pipefail
-          w="$RUNNER_TEMP/recovery"
-          python scripts/national-rd5/endpoint_road_audit.py "$w/old.zip" "$w"
-          java -Xmx1g -cp "$w/classes:app/libs/brouter-core-pinned.jar" btools.router.EndpointRoadAudit "$w/old" "$w/new" "$w/profiles" "$w/endpoint-cases.tsv"
-          echo "RESEARCH_ONLY: no clearance of original failed sample, borders or linker integrity"
+          python scripts/national-rd5/target_topology.py "$w/old.zip" "$w" | tee "$w/topology.log"
+          java -Xmx1g -cp "$w/classes:app/libs/brouter-core-pinned.jar" btools.router.TargetTopologyAudit "$w/old" "$w/profiles" "$w/target-cases.tsv" | tee "$w/routes.log"
+          echo "Evidence collection only; prior failed 8/12 gate remains RED"
+      - name: Preserve diagnostic logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lucca-road-topology-evidence
+          path: |
+            ${{ runner.temp }}/target/topology.log
+            ${{ runner.temp }}/target/routes.log
+            ${{ runner.temp }}/target/target-cases.tsv
+          if-no-files-found: warn
+          retention-days: 7
