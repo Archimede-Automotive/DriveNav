@@ -112,6 +112,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
       if(!cont.isActive||timedOut.get()||e.errorMessage!=null||t==null||t.nodes.size !in 2..200_000||t.distance<=0||t.totalSeconds<=0){partial=true;failure=if(timedOut.get())RouteFailure.TIMEOUT else RoutingModels.classify(e.errorMessage);return}
       val route=t.nodes.map{RoutePoint(it.iLat/1e6-90.0,it.iLon/1e6-180.0)}
       if(route.any{!it.valid()}){partial=true;return}
+      if(!RouteEndpointPolicy.accepts(from,to,route.first(),route.last())){partial=true;failure=RouteFailure.NO_ROAD;return}
       val toll=RouteTollEvidence.evaluate(t.aggregateMessages(),t.distance)
       val paid=toll.paid;val complete=toll.complete
       if((p.toll&&(paid||toll.unresolvedCharge))||(requireFree&&(!complete||paid))){partial=true;failure=RouteFailure.NO_ROUTE;return}

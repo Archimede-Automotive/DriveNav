@@ -69,6 +69,14 @@ public class CheckRd5 {
 }
 JAVA
 javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/classes" "$w/CheckRd5.java"
+python3 - "$w" <<'PY'
+import pathlib,sys
+w=pathlib.Path(sys.argv[1])
+expected={f.stem for f in (w/"ways55").glob("*.wt5") if f.stat().st_size>0}
+actual={f.stem for f in (w/"segments").glob("*.rd5")}
+assert expected and actual==expected, ("RD5 tile inventory mismatch",sorted(expected-actual),sorted(actual-expected))
+print("RD5_TILE_INVENTORY_PASS",len(actual))
+PY
 mapfile -t tiles < <(find "$w/segments" -type f -name '*.rd5' | sort)
 java -cp "$w/classes:app/libs/brouter-core-pinned.jar" CheckRd5 "${tiles[@]}"
 python3 - "$lock" "$w" "$dem" <<'PY'
