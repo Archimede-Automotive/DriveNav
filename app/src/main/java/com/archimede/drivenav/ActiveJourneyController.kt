@@ -93,17 +93,18 @@ internal class ActiveJourneyController(
      return
     }
    }
-   deviation=deviation.observe(fix.elapsedNanos,fix.accuracy,clear)
+   deviation=if(SystemClock.elapsedRealtimeNanos()-fix.elapsedNanos<=3_000_000_000L)deviation.observe(fix.elapsedNanos,fix.accuracy,clear)else DeviationEvidence()
    state.progressState.value=if(deviation.confirmed)ProgressState.OFF_ROUTE else ProgressState.VERIFYING
    arrival=ArrivalEvidence();warning=SpeedWarning()
    if(state.progressState.value==ProgressState.OFF_ROUTE&&!state.routeBusy.value&&SystemClock.elapsedRealtime()-lastReroute>=retryDelay)reroute()
    return
   }
-  if(state.routeBusy.value&&state.progressState.value in setOf(ProgressState.OFF_ROUTE,ProgressState.VERIFYING)){
+  val recovered=state.progressState.value in setOf(ProgressState.OFF_ROUTE,ProgressState.VERIFYING)
+  if(state.routeBusy.value&&recovered){
    state.routeGeneration.intValue++;state.routeJob.value?.cancel();state.routeBusy.value=false;state.routeError.value=null
   }
   deviation=DeviationEvidence();rerouteFailures=0;retryDelay=5_000L;state.routeProgress.value=matched;state.progressState.value=ProgressState.ON_ROUTE
-  if(state.routeError.value=="Verifica posizione non riuscita")state.routeError.value=null
+  if(recovered||state.routeError.value=="Verifica posizione non riuscita")state.routeError.value=null
   if(matched.elapsedNanos!=fix.elapsedNanos)return
   val endpoint=route.points.lastOrNull()?:return
   arrival=arrival.observe(fix,matched,endpoint,SystemClock.elapsedRealtimeNanos())
@@ -162,14 +163,20 @@ internal class ActiveJourneyController(
        candidateTracker?.match(fix,null)?:next?.let{AdaptiveRoadMatching.recover(it,history,clock)}
       }
      }
-     var validated=if(candidateTracker!=null&&recent!=null)attach(recent,now)else null
-     // If GPS advanced during validation, retry once using fresh evidence, never wider tolerances.
-     val later=monitor.reading.fix
-     val laterNow=SystemClock.elapsedRealtimeNanos()
-     if(candidateTracker!=null&&later!=null&&later.elapsedNanos>(recent?.elapsedNanos?:0L)&&
-      GpsPolicy.fresh(later,laterNow)!=null&&laterNow-later.elapsedNanos<=3_000_000_000L&&
-      (validated?.let{later.elapsedNanos-it.elapsedNanos>1_500_000_000L}?:true)){
-      validated=attach(later,laterNow)
+     val attachStart=SystemClock.elapsedRealtime()
+     var used=recent
+     var attempts=0
+     var validated:RouteProgress?=null
+     if(candidateTracker!=null&&used!=null){validated=attach(used,now);attempts++}
+     // Coalesce newer GPS fixes during the bounded attachment window. Never
+     // recalculate a route merely because the fix changed while validating.
+     while(active&&generation==state.routeGeneration.intValue&&candidateTracker!=null){
+      val latest=monitor.reading.fix
+      val clock=SystemClock.elapsedRealtimeNanos()
+      if(!RerouteAcceptance.retry(attempts,SystemClock.elapsedRealtime()-attachStart,used?.elapsedNanos,latest?.elapsedNanos,clock,validated?.elapsedNanos))break
+      val nextFix=GpsPolicy.fresh(latest,clock)?.takeIf{it.accuracy<=25f}?:break
+      used=nextFix;attempts++
+      validated=attach(nextFix,clock)
      }
      val accepted=validated?.takeIf{RerouteAcceptance.fresh(it.elapsedNanos,monitor.reading.fix?.elapsedNanos,SystemClock.elapsedRealtimeNanos())}
      if(active&&generation==state.routeGeneration.intValue){
@@ -186,7 +193,7 @@ internal class ActiveJourneyController(
        retryDelay=JourneyFeedbackPolicy.retryDelay(next!=null,rerouteFailures)
        state.routeError.value=when{
         next==null->"Nessun nuovo percorso disponibile · riprovo"
-        recent==null&&later==null->"GPS non disponibile · riprovo"
+        used==null->"GPS non disponibile · riprovo"
         validated==null->"Nuovo percorso non agganciato · riprovo"
         else->"Posizione cambiata durante il ricalcolo · riprovo"
        }
