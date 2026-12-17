@@ -89,6 +89,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
     val dir=prepareDir()
     setupMs=SystemClock.elapsedRealtime()-workerAt
     val candidates=mutableListOf<RouteCandidate>();var partial=false
+    var endpointRejection=RouteEndpointPolicy.Rejection()
     fun run(short:Boolean,p:RoutePrefs,alternative:Int=0,raw:RawRouteReference?=null,forceHeading:Boolean=true){
      if(!cont.isActive)return
      val rc=RoutingContext().apply{
@@ -112,7 +113,8 @@ internal class DriveRouter(private val context:Context,private val store:Library
       if(!cont.isActive||timedOut.get()||e.errorMessage!=null||t==null||t.nodes.size !in 2..200_000||t.distance<=0||t.totalSeconds<=0){partial=true;failure=if(timedOut.get())RouteFailure.TIMEOUT else RoutingModels.classify(e.errorMessage);return}
       val route=t.nodes.map{RoutePoint(it.iLat/1e6-90.0,it.iLon/1e6-180.0)}
       if(route.any{!it.valid()}){partial=true;return}
-      if(!RouteEndpointPolicy.accepts(from,to,route.first(),route.last())){partial=true;failure=RouteFailure.NO_ROAD;return}
+      val rejection=RouteEndpointPolicy.assess(from,to,route.first(),route.last())
+      if(rejection.rejected){endpointRejection=endpointRejection.combine(rejection);partial=true;failure=RouteFailure.NO_ROAD;return}
       val toll=RouteTollEvidence.evaluate(t.aggregateMessages(),t.distance)
       val paid=toll.paid;val complete=toll.complete
       if((p.toll&&(paid||toll.unresolvedCharge))||(requireFree&&(!complete||paid))){partial=true;failure=RouteFailure.NO_ROUTE;return}
@@ -154,7 +156,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
      if(cont.isActive&&candidates.isNotEmpty()&&RouteChoices.select(candidates).size<3)run(true,prefs,alternative=1)
     }
     val choices=RouteChoices.select(candidates,partial||single)
-    RouteBatch(choices,if(choices.isEmpty())"Nessun itinerario disponibile con questi filtri. Controlla copertura e preferenze." else null,partial)
+    RouteBatch(choices,RouteEndpointPolicy.failureMessage(endpointRejection,choices.isNotEmpty()),partial)
    }catch(e:Exception){RouteBatch(emptyList(),if(e is IllegalStateException || e is IllegalArgumentException)e.message?.takeIf{it.startsWith("Installa")||it.startsWith("Segmento")||it.startsWith("Partenza")} ?: "Calcolo non riuscito. Controlla libreria e preferenze." else "Calcolo non riuscito. Controlla libreria e preferenze.")}
    catch(_:OutOfMemoryError){RouteBatch(emptyList(),"Memoria insufficiente per il calcolo")}
    catch(_:LinkageError){RouteBatch(emptyList(),"Motore di calcolo non disponibile")}

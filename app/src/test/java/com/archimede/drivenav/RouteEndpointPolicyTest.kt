@@ -20,4 +20,24 @@ class RouteEndpointPolicyTest {
   assertTrue(RouteEndpointPolicy.accepts(start,end,start,north(end,99.9)))
   assertFalse(RouteEndpointPolicy.accepts(start,end,start,north(end,100.1)))
  }
+ @Test fun destinationFeedbackRetainsEvidenceAcrossAttempts(){
+  val rejected=RouteEndpointPolicy.assess(start,end,start,north(end,341.63))
+  val accumulated=rejected.combine(RouteEndpointPolicy.Rejection())
+  assertTrue(accumulated.destination)
+  assertFalse(accumulated.start)
+  assertTrue(RouteEndpointPolicy.failureMessage(accumulated,false)!!.contains("termina troppo lontano"))
+  assertNull(RouteEndpointPolicy.failureMessage(accumulated,true))
+ }
+ @Test fun startAndCombinedRejectionsAreDistinct(){
+  val a=RouteEndpointPolicy.assess(start,end,north(start,145.90),end)
+  val b=RouteEndpointPolicy.assess(start,end,start,north(end,145.90))
+  assertTrue(a.start);assertFalse(a.destination)
+  assertTrue(RouteEndpointPolicy.failureMessage(a,false)!!.contains("inizia troppo lontano"))
+  assertTrue(RouteEndpointPolicy.failureMessage(a.combine(b),false)!!.contains("Partenza o destinazione"))
+ }
+ @Test fun invalidGeometryDoesNotInventAccessRestriction(){
+  val a=RouteEndpointPolicy.assess(start,end,start,end.copy(lat=Double.NaN))
+  assertTrue(a.invalid);assertFalse(a.destination)
+  assertTrue(RouteEndpointPolicy.failureMessage(a,false)!!.contains("Nessun itinerario"))
+ }
 }
