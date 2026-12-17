@@ -1,4 +1,4 @@
-name: National terrain build and remaining route data audit
+name: Clean national terrain rebuild (research only)
 on:
   push:
     branches: [data/national-elevation-20261216]
@@ -25,11 +25,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Validate sampler and acquire exact source and previous fixtures
+      - name: Compile diagnostics and validate sampler before large downloads
         run: |
           set -euo pipefail
           w="$RUNNER_TEMP/terrain"
-          mkdir -p "$w"/{test,old}
+          mkdir -p "$w"/{test,old,classes}
+          bash scripts/prepare_drivenav_brouter.sh
+          python scripts/national-rd5/profiles.py "$w/profiles"
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/classes" scripts/national-rd5/AlignedDirectionCheck.java scripts/national-rd5/NamedRoadCheck.java scripts/national-rd5/ElevationRouteAudit.java scripts/national-rd5/TerrainSafetyAudit.java
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17132549472/zip" > "$w/prior-terrain.zip"
+          printf '%s  %s\n' 8e08830c121b26e67ce96225f273275587da796ffa10d0624cfb4601e77e4922 "$w/prior-terrain.zip" | sha256sum -c -
+          python - "$w" <<'PY'
+          import pathlib,zipfile,sys,json,hashlib
+          w=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(w/"prior-terrain.zip") as z:
+              m=json.loads(z.read("rd5/research-manifest.json"))
+              dem=z.read("dem.json")
+              assert hashlib.sha256(dem).hexdigest()==m["elevation_manifest_sha256"]
+              (w/"prior-dem.json").write_bytes(dem)
+          PY
+          rm "$w/prior-terrain.zip"
           javac --release 11 -d "$w/test" scripts/national-rd5/NationalHgtElevation.java scripts/national-rd5/NationalHgtTest.java
           java -cp "$w/test" btools.mapcreator.NationalHgtTest
           sudo apt-get update -qq
@@ -57,6 +72,14 @@ jobs:
           set -euo pipefail
           w="$RUNNER_TEMP/terrain"
           python scripts/national-rd5/terrain_inputs.py "$w/source.pbf" "$w/hgt" "$w/dem.json"
+          python - "$w" <<'PY'
+          import pathlib,sys,json
+          w=pathlib.Path(sys.argv[1])
+          def tiles(name):
+              m=json.loads((w/name).read_text());return m["source_nodes"],{t["tile"]:(t["status"],t.get("sampled_sha256")) for t in m["tiles"]}
+          assert tiles("prior-dem.json")==tiles("dem.json"),"Terrain inputs changed; review before generation"
+          print("SEALED_DEM_SAMPLES_IDENTICAL")
+          PY
       - name: Build only elevation-enriched RD5, reuse existing road shards
         run: |
           set -euo pipefail
@@ -66,14 +89,12 @@ jobs:
         run: |
           set -euo pipefail
           w="$RUNNER_TEMP/terrain"
-          python scripts/national-rd5/profiles.py "$w/profiles"
-          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/rd5/classes" scripts/national-rd5/AlignedDirectionCheck.java scripts/national-rd5/NamedRoadCheck.java scripts/national-rd5/ElevationRouteAudit.java
           set +e
-          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.AlignedDirectionCheck "$w/rd5/segments" "$w/profiles" "$w/fixtures.tsv" | tee "$w/directions.log"
+          java -Xmx1g -cp "$w/classes:app/libs/brouter-core-pinned.jar" btools.router.AlignedDirectionCheck "$w/rd5/segments" "$w/profiles" "$w/fixtures.tsv" | tee "$w/directions.log"
           dir_status=${PIPESTATUS[0]}
-          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.NamedRoadCheck "$w/rd5/segments" "$w/profiles" "$w/stoffi.tsv" terrain | tee "$w/stoffi.log"
+          java -Xmx1g -cp "$w/classes:app/libs/brouter-core-pinned.jar" btools.router.NamedRoadCheck "$w/rd5/segments" "$w/profiles" "$w/stoffi.tsv" terrain | tee "$w/stoffi.log"
           stoffi_status=${PIPESTATUS[0]}
-          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.ElevationRouteAudit "$w/old" "$w/rd5/segments" "$w/profiles" | tee "$w/routes.log"
+          java -Xmx1g -cp "$w/classes:app/libs/brouter-core-pinned.jar" btools.router.TerrainSafetyAudit "$w/old" "$w/rd5/segments" "$w/profiles" | tee "$w/routes.log"
           elevation_status=${PIPESTATUS[0]}
           set -e
           printf 'TERRAIN_GATE direction=%s stoffi=%s elevation=%s\n' "$dir_status" "$stoffi_status" "$elevation_status"
@@ -88,6 +109,8 @@ jobs:
             ${{ runner.temp }}/terrain/dem.json
             ${{ runner.temp }}/terrain/rd5/research-manifest.json
             ${{ runner.temp }}/terrain/rd5/elevation-coverage.log
+            ${{ runner.temp }}/terrain/rd5/waylinker.log
+            ${{ runner.temp }}/terrain/prior-dem.json
             ${{ runner.temp }}/terrain/rd5/segments/*.rd5
             ${{ runner.temp }}/terrain/directions.log
             ${{ runner.temp }}/terrain/stoffi.log
