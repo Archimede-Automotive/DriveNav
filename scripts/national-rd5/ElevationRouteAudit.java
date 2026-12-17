@@ -31,7 +31,7 @@ public class ElevationRouteAudit {
    e.quite=true;e.doRun(30000L);r.ms=(System.nanoTime()-start)/1000000L;
    OsmTrack t=e.foundTrack;
    if(t==null||e.errorMessage!=null||t.nodes.size()<2){System.out.println("ELEVATION_ROUTE "+s.name+" graph="+graph+" shortest="+shortest+" NO_ROUTE "+e.errorMessage);return r;}
-   r.nodes=t.nodes.size();r.metres=t.distance;r.seconds=t.totalSeconds;
+   r.nodes=t.nodes.size();r.metres=t.distance;r.seconds=t.getTotalSeconds();
    r.snap1=dist(s.lat1,s.lon1,t.nodes.get(0));r.snap2=dist(s.lat2,s.lon2,t.nodes.get(t.nodes.size()-1));
    for(OsmPathElement n:t.nodes)if(n.getSElev()!=Short.MIN_VALUE){r.known++;r.min=Math.min(r.min,n.getSElev());r.max=Math.max(r.max,n.getSElev());}
    r.valid=r.snap1<=100&&r.snap2<=100&&r.seconds>0&&r.metres>0;

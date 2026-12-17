@@ -48,7 +48,12 @@ p="$w/upstream/misc/profiles2"
 mkdir -p "$w"/{nodes,ways,nodes55,ways55,unodes55,segments,elevation}
 java -Xmx6g -Ddeletetmpfiles=true -DavoidMapPolling=true -cp "$cp" btools.mapcreator.OsmFastCutter "$p/lookups.dat" "$w/nodes" "$w/ways" "$w/nodes55" "$w/ways55" "$w/border.dat" "$w/rel.dat" "$w/res.dat" "$p/all.brf" "$p/trekking.brf" "$p/softaccess.brf" "$source"
 java -Xmx6g -Ddeletetmpfiles=true -cp "$cp" btools.mapcreator.PosUnifier "$w/nodes55" "$w/unodes55" "$w/border.dat" "$w/bordernodes.dat" "$terrain" | tee "$w/elevation-coverage.log"
-java -Xmx6g -Ddeletetmpfiles=true -cp "$cp" btools.mapcreator.WayLinker "$w/unodes55" "$w/ways55" "$w/bordernodes.dat" "$w/res.dat" "$p/lookups.dat" "$p/all.brf" "$w/segments" rd5
+java -Xmx6g -Ddeletetmpfiles=false -cp "$cp" btools.mapcreator.WayLinker "$w/unodes55" "$w/ways55" "$w/bordernodes.dat" "$w/res.dat" "$p/lookups.dat" "$p/all.brf" "$w/segments" rd5 2>&1 | tee "$w/waylinker.log"
+# Worker exceptions can escape the JVM exit status. Refuse the graph rather than seal it.
+if grep -E "Exception in thread|got Exception:|java\\.(io|lang)\\..*Exception" "$w/waylinker.log"; then
+  echo "WayLinker worker error: refusing to seal graph" >&2
+  exit 1
+fi
 cat > "$w/CheckRd5.java" <<'JAVA'
 import java.io.File;
 import btools.mapaccess.PhysicalFile;
