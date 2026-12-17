@@ -43,7 +43,7 @@ def validate_bytes(path,plan,sealed=True):
         raise ValueError("Source SHA256 mismatch or not sealed")
     return sha
 def timestamp(path):
-    stamp=subprocess.check_output(["osmium","fileinfo","-g","header.option.osmosis_replication_timestamp",str(path)],text=True).strip()
+    stamp=subprocess.check_output(["osmium","fileinfo","--input-format=pbf","-g","header.option.osmosis_replication_timestamp",str(path)],text=True).strip()
     parsed=dt.datetime.fromisoformat(stamp.replace("Z","+00:00"))
     if parsed.tzinfo is None or parsed.date()!=dt.date(2026,12,13): raise ValueError("Unexpected replication timestamp")
     return stamp

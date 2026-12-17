@@ -1,0 +1,22 @@
+name: National PBF format regression (small fixture only)
+on:
+  push:
+    branches: [fix/national-pbf-format-20261217]
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Osmium and test real temporary-suffix PBF
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          command -v osmium
+          python3 -m unittest discover -s scripts/national-rd5 -p test_source_contract.py -v
+          bash -n scripts/national-rd5/acquire_sealed_source.sh
