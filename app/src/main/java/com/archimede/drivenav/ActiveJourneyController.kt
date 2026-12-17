@@ -19,6 +19,7 @@ internal class ActiveJourneyController(
  private var active=true
  private var preview:RoutePreview?=null
  private var tracker:RouteProgressTracker?=null
+ private var terminalGeometry:RouteGeometry?=null
  private var deviation=DeviationEvidence()
  private var arrival=ArrivalEvidence()
  private var guidance=VoiceGuidance()
@@ -48,7 +49,7 @@ internal class ActiveJourneyController(
  }
  private fun trackerFor(route:RoutePreview):RouteProgressTracker{
   if(preview!==route){
-   preview=route;tracker=RouteProgressTracker(route);deviation=DeviationEvidence();arrival=ArrivalEvidence()
+   preview=route;tracker=RouteProgressTracker(route);terminalGeometry=RouteGeometry(route.points);deviation=DeviationEvidence();arrival=ArrivalEvidence()
    guidance=VoiceGuidance();warning=SpeedWarning();exit=null;exitIndex=null
   }
   if(state.trackedPreview!==route){state.trackedPreview=route;state.routeProgress.value=null;state.progressState.value=ProgressState.WAITING}
@@ -79,7 +80,7 @@ internal class ActiveJourneyController(
    val endpoint=route.points.lastOrNull()
    val target=RoutePoint(request.target.lat,request.target.lon)
    if(endpoint!=null){
-    arrival=arrival.observeTerminal(fix,before,route.points.lastIndex-1,endpoint,target,SystemClock.elapsedRealtimeNanos())
+    arrival=arrival.observeTerminalApproach(fix,before,terminalGeometry?.let{ArrivalPolicy.terminalAnchor(before,it)}==true,endpoint,target,SystemClock.elapsedRealtimeNanos())
     if(arrival.confirmed){
      android.util.Log.d("DriveNavArrival","confirmed=terminal-evidence")
      arrive(ArrivalPolicy.distance(endpoint,target)<=60);return
@@ -184,7 +185,7 @@ internal class ActiveJourneyController(
       state.rerouteTiming.value=metrics
       android.util.Log.d("DriveNavReroute",metrics.summary())
       if(choice!=null&&next!=null&&accepted!=null){
-       preview=next;tracker=candidateTracker;deviation=DeviationEvidence();arrival=ArrivalEvidence();guidance=VoiceGuidance();warning=SpeedWarning();exit=null;exitIndex=null
+       preview=next;tracker=candidateTracker;terminalGeometry=RouteGeometry(next.points);deviation=DeviationEvidence();arrival=ArrivalEvidence();guidance=VoiceGuidance();warning=SpeedWarning();exit=null;exitIndex=null
        state.trackedPreview=next;state.routeProgress.value=accepted;state.progressState.value=ProgressState.ON_ROUTE
        state.routes.value=listOf(choice);state.chosen.intValue=0;state.routePartial.value=result.partial;state.routeError.value=null
        rerouteFailures=0;retryDelay=5_000L

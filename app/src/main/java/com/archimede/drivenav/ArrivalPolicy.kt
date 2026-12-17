@@ -9,6 +9,14 @@ internal object EndCountdown{
  fun seconds(remaining:Long)=((remaining.coerceIn(0L,DURATION)+999L)/1000L).toInt()
 }
 internal object ArrivalPolicy{
+ /** Permit a recent anchor on a short final approach, even when the final
+  * segment consists of several tiny edges. Use along-route distance, not
+  * straight-line proximity (a loop may pass near the destination earlier). */
+ fun terminalAnchor(progress:RouteProgress?,geometry:RouteGeometry):Boolean{
+  if(progress==null||progress.segment !in 0 until geometry.cumulative.lastIndex||!progress.along.isFinite())return false
+  val remaining=geometry.length-progress.along
+  return remaining in 0.0..25.0&&progress.metres in 0..25
+ }
  fun distance(a:RoutePoint,b:RoutePoint):Double{
   val y=(b.lat-a.lat)*111195.0
   val x=MotionPolicy.interpolateAngle(0.0,b.lon-a.lon,1.0)*111195.0*cos(Math.toRadians((a.lat+b.lat)/2))
@@ -31,11 +39,14 @@ internal data class ArrivalEvidence(val first:Long=0,val last:Long=0,val count:I
   * near both the snapped endpoint and the requested destination. A pass nearby
   * earlier in the route, stale progress or a distant entrance cannot qualify. */
  fun observeTerminal(fix:GpsFix,anchor:RouteProgress?,lastSegment:Int,end:RoutePoint,target:RoutePoint,now:Long):ArrivalEvidence{
+  return observeTerminalApproach(fix,anchor,anchor?.segment==lastSegment,end,target,now)
+ }
+ fun observeTerminalApproach(fix:GpsFix,anchor:RouteProgress?,terminal:Boolean,end:RoutePoint,target:RoutePoint,now:Long):ArrivalEvidence{
   val raw=RoutePoint(fix.lat,fix.lon)
   val d=ArrivalPolicy.distance(raw,end)
   val targetDistance=ArrivalPolicy.distance(raw,target)
   val speed=fix.speed
-  if(anchor==null||anchor.segment!=lastSegment||anchor.metres !in 0..25||
+  if(anchor==null||!terminal||anchor.metres !in 0..25||
    fix.elapsedNanos-anchor.elapsedNanos !in 1L..10_000_000_000L||
    GpsPolicy.fresh(fix,now)==null||now-fix.elapsedNanos>3_000_000_000L||
    fix.accuracy>15f||speed==null||!speed.isFinite()||speed !in 0f..2.5f||

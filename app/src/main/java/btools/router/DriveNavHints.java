@@ -70,7 +70,19 @@ public final class DriveNavHints {
     String in=tag(h.oldWay.wayKeyValues,"highway"),out=tag(h.goodWay.wayKeyValues,"highway");
     if(in==null || !in.equals(out) || in.endsWith("_link") ||
         in.equals("motorway") || in.equals("trunk")) return false;
-    if(!"traffic_signals".equals(tag(h.oldWay.nodeKeyValues,"highway"))) return false;
+    return straightAtOrdinaryJunction(h) && "traffic_signals".equals(tag(h.oldWay.nodeKeyValues,"highway"));
+  }
+  /** Strict geometry fallback when a signal node is absent from the graph.
+   * Does not infer lane assignments and never erases a genuine fork. */
+  static boolean straightAtOrdinaryJunction(VoiceHint h) {
+    if(h==null || (h.cmd!=VoiceHint.KL && h.cmd!=VoiceHint.KR) ||
+        h.oldWay==null || h.goodWay==null || h.oldWay.wayKeyValues==null || h.goodWay.wayKeyValues==null ||
+        h.badWays==null || h.badWays.isEmpty() || h.oldWay.isRoundabout() || h.goodWay.isRoundabout() ||
+        h.oldWay.isLinktType() || h.goodWay.isLinktType() || !h.oldWay.isGoodForCars() ||
+        !h.goodWay.isGoodForCars() || h.goodWay.isBadOneway())return false;
+    String in=tag(h.oldWay.wayKeyValues,"highway"),out=tag(h.goodWay.wayKeyValues,"highway");
+    if(in==null || !in.equals(out) || !(in.equals("residential")||in.equals("living_street")||in.equals("unclassified")||in.equals("tertiary")||in.equals("secondary")||in.equals("primary")))return false;
+    if(h.oldWay.getPrio()!=h.goodWay.getPrio())return false;
     float selected=h.goodWay.turnangle;
     if(!Float.isFinite(selected)||Math.abs(selected)>12f||
         (h.angle!=Float.MAX_VALUE&&(!Float.isFinite(h.angle)||Math.abs(h.angle)>15f)))return false;
@@ -112,8 +124,8 @@ public final class DriveNavHints {
         case VoiceHint.TR: kind="RIGHT"; break;
         case VoiceHint.TSLR: kind="SLIGHT_RIGHT"; break;
         case VoiceHint.TSHR: kind="SHARP_RIGHT"; break;
-        case VoiceHint.KL: kind=straightAtSignal(h)?"STRAIGHT":"KEEP_LEFT"; break;
-        case VoiceHint.KR: kind=straightAtSignal(h)?"STRAIGHT":"KEEP_RIGHT"; break;
+        case VoiceHint.KL: kind=straightAtOrdinaryJunction(h)?"STRAIGHT":"KEEP_LEFT"; break;
+        case VoiceHint.KR: kind=straightAtOrdinaryJunction(h)?"STRAIGHT":"KEEP_RIGHT"; break;
         case VoiceHint.TLU: case VoiceHint.TRU: case VoiceHint.TU: kind="UTURN"; break;
         case VoiceHint.EL: kind="EXIT_LEFT"; break;
         case VoiceHint.ER: kind="EXIT_RIGHT"; break;

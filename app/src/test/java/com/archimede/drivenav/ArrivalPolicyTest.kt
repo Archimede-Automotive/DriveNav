@@ -49,4 +49,22 @@ class ArrivalPolicyTest{
   assertEquals(0,check(f.copy(lat=44.001)))
  }
  @Test fun continuousCountdown(){assertEquals(5000L,EndCountdown.remaining(6000,1000));assertEquals(3456L,EndCountdown.remaining(6000,2544));assertEquals(4,EndCountdown.seconds(3456));assertEquals(0L,EndCountdown.remaining(6000,7000))}
+ @Test fun shortFinalApproachAcrossMultipleSegmentsCanRecover(){
+  val points=listOf(RoutePoint(43.999,11.0),RoutePoint(43.99985,11.0),RoutePoint(43.99995,11.0),end)
+  val g=RouteGeometry(points)
+  val f=fix(1_000_000_000L,43.99987)
+  val anchor=progress(f,15).copy(segment=1,along=g.length-15)
+  assertTrue(ArrivalPolicy.terminalAnchor(anchor,g))
+  var e=ArrivalEvidence()
+  for(t in listOf(2_000_000_000L,3_500_000_000L,5_000_000_000L)){
+   e=e.observeTerminalApproach(fix(t),anchor,ArrivalPolicy.terminalAnchor(anchor,g),end,end,t)
+  }
+  assertTrue(e.confirmed)
+ }
+ @Test fun earlierLoopNearDestinationDoesNotQualify(){
+  val g=RouteGeometry(listOf(end,RoutePoint(44.001,11.0),end))
+  val a=progress(fix(1_000_000_000L),8).copy(segment=0,along=2.0)
+  assertFalse(ArrivalPolicy.terminalAnchor(a,g))
+  assertFalse(ArrivalPolicy.terminalAnchor(a.copy(along=Double.NaN),g))
+ }
 }

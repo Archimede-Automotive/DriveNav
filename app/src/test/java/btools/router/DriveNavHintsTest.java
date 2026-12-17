@@ -62,4 +62,18 @@ public class DriveNavHintsTest {
   h=signal();h.goodWay.turnangle=40;assertFalse(DriveNavHints.straightAtSignal(h));
  }
  @Test public void missingHintsReturnEmpty(){assertTrue(DriveNavHints.read(new OsmTrack()).isEmpty());}
+ @Test public void ordinaryStraightWithDistinctTurnDoesNotRequireSignalTag(){
+  VoiceHint h=signal();h.oldWay.nodeKeyValues=null;
+  assertFalse(DriveNavHints.straightAtSignal(h));assertTrue(DriveNavHints.straightAtOrdinaryJunction(h));
+  OsmTrack t=new OsmTrack();t.voiceHints=new VoiceHintList();t.voiceHints.list.add(h);
+  for(int i=0;i<5;i++)t.nodes.add(OsmPathElement.create(191000000+i,134000000,(short)0,null));
+  assertEquals("STRAIGHT",DriveNavHints.read(t).get(0).kind);
+ }
+ @Test public void ambiguousOrdinaryJunctionStillKeepsInstruction(){
+  VoiceHint h=signal();h.oldWay.nodeKeyValues=null;h.badWays.get(0).turnangle=15;
+  assertFalse(DriveNavHints.straightAtOrdinaryJunction(h));
+  h=signal();h.goodWay.priorityclassifier=12;assertFalse(DriveNavHints.straightAtOrdinaryJunction(h));
+  h=signal();h.oldWay.wayKeyValues="highway=trunk";h.goodWay.wayKeyValues="highway=trunk";
+  assertFalse(DriveNavHints.straightAtOrdinaryJunction(h));
+ }
 }
