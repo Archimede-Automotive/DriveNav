@@ -57,8 +57,9 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REPOSITORY" == "Archimede-Automotive/DriveNav" ]]
           [[ "$GITHUB_REF" == "refs/heads/release/0.3.27-nav22" ]]
-          [[ "$(git rev-parse HEAD^)" == "78cf2e19a56e396fc0a5392ba96347613fed8959" ]]
-          [[ "$(git log -1 --format=%s)" == "fix: NAV-22 suppress false turns on ordinary continuation" ]]
+          [[ "$(git rev-parse HEAD^)" == "e031fcce566ffc5f557a75a58c8570a5851cdee6" ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == ".github/workflows/release-0327-nav22.yml" ]]
+          [[ "$(git log -1 --format=%s)" == "ci: count only executed NAV-22 tests and identify dedicated RD5 audit skip" ]]
           grep -Eq '^[[:space:]]*versionCode = 35[[:space:]]*$' app/build.gradle.kts
           grep -Eq '^[[:space:]]*versionName = "0.3.27"[[:space:]]*$' app/build.gradle.kts
           grep -Fx ' private val plans:List<NationalInstallPlan> = emptyList()' app/src/main/java/com/archimede/drivenav/NationalRuntime.kt
@@ -71,22 +72,32 @@ jobs:
           if grep -Fx v0.3.27 "$RUNNER_TEMP/release-tags.txt"; then exit 1; fi
           gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v0.3.27" | jq -e 'length == 0' >/dev/null
           python3 - <<'PY'
-          import pathlib,xml.etree.ElementTree as ET
+          import os,pathlib,xml.etree.ElementTree as ET
           files=list(pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
           assert files
-          n=0
+          n=0;skips=0
           required={'DriveNavHintsTest':14,'RouteContinuityPolicyTest':9,'ManeuverPolicyTest':5,'SmoothGuidanceTest':3}
           for f in files:
               t=ET.parse(f).getroot()
-              assert int(t.attrib.get("failures",0))==int(t.attrib.get("errors",0))==int(t.attrib.get("skipped",0))==0
-              count=int(t.attrib["tests"]);n+=count
-              name=t.attrib["name"].split(".")[-1]
+              full=t.attrib["name"];name=full.split(".")[-1]
+              fail=int(t.attrib.get("failures",0));err=int(t.attrib.get("errors",0));skip=int(t.attrib.get("skipped",0))
+              count=int(t.attrib["tests"]);n+=count;skips+=skip
+              print("TEST_XML",full,count,fail,err,skip)
+              assert fail==err==0,full
+              if skip:
+                  # Only the existing audit gated on a separately supplied RD5 dataset.
+                  # Its code is unchanged; do not report this case as executed/passed.
+                  assert full=="com.archimede.drivenav.PublishedRd5TollAuditTest" and count==skip==1 and not os.getenv("DRIVENAV_AUDIT_RD5"),full
+                  cases=[c for c in t.findall("testcase") if c.find("skipped") is not None]
+                  assert len(cases)==1 and cases[0].attrib.get("name")=="pegognagaMirandolaPadova",full
+                  print("DEDICATED_RD5_AUDIT_NOT_RUN",full,cases[0].attrib["name"])
+              if name in required:assert skip==0,full
               if name in required:
                   assert count>=required.pop(name),name
                   print("NAV22_TEST_SUITE",name,count)
           assert not required,required
-          assert n>=230
-          print("INTEGRATED_UNIT_TESTS",n)
+          assert n>=230 and n-skips>=229 and skips<=1,(n,skips)
+          print("INTEGRATED_UNIT_TESTS",n,"EXECUTED",n-skips,"SKIPPED",skips)
           PY
       - name: Sign and verify permanent certificate
         env:
