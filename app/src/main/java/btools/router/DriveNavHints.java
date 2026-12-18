@@ -26,9 +26,9 @@ public final class DriveNavHints {
         h.oldWay.isLinktType() || h.goodWay.isLinktType() ||
         !h.oldWay.isGoodForCars() || !h.goodWay.isGoodForCars() ||
         h.oldWay.getPrio() != h.goodWay.getPrio() ||
-        h.badWays == null || h.badWays.isEmpty() || h.hasGiveWay()) return -1;
+        h.goodWay.isBadOneway() || h.badWays == null || h.badWays.isEmpty()) return -1;
     float angle=h.goodWay.turnangle;
-    if (!Float.isFinite(angle) || Math.abs(angle)<20f || Math.abs(angle)>=135f) return -1;
+    if (!Float.isFinite(angle) || Math.abs(angle)>=135f) return -1;
     String in=tag(h.oldWay.wayKeyValues,"highway"),out=tag(h.goodWay.wayKeyValues,"highway");
     if (in==null || !in.equals(out) || in.endsWith("_link")) return -1;
     for (MessageData other:h.badWays) {
@@ -98,6 +98,53 @@ public final class DriveNavHints {
     }
     return actualTurn;
   }
+  private static boolean ordinary(String highway) {
+    return "residential".equals(highway)||"living_street".equals(highway)||
+      "unclassified".equals(highway)||"tertiary".equals(highway)||
+      "secondary".equals(highway)||"primary".equals(highway);
+  }
+  /** An ordinary junction with exactly one near-forward drivable continuation.
+   * Raw topology, not the command's aggregated angle or class/priority alone.
+   * A changing class/priority (e.g. crossing a major road) does not make
+   * driving straight a turn. Never erase a competing near-forward branch. */
+  private static boolean ordinaryThroughGeometry(VoiceHint h) {
+    if(h==null || h.indexInTrack<=0 || h.roundaboutExit!=0 ||
+        h.oldWay==null || h.goodWay==null || h.oldWay==h.goodWay ||
+        h.oldWay.isRoundabout() || h.goodWay.isRoundabout() ||
+        h.oldWay.isLinktType() || h.goodWay.isLinktType() ||
+        !h.oldWay.isGoodForCars() || !h.goodWay.isGoodForCars() ||
+        h.goodWay.isBadOneway() || h.badWays==null || h.badWays.isEmpty() ||
+        !ordinary(tag(h.oldWay.wayKeyValues,"highway")) ||
+        !ordinary(tag(h.goodWay.wayKeyValues,"highway"))) return false;
+    float selected=h.goodWay.turnangle;
+    if(!Float.isFinite(selected)||Math.abs(selected)>20f)return false;
+    for(MessageData alternative:h.badWays) {
+      if(alternative==null || alternative.wayKeyValues==null)return false;
+      if(alternative.isBadOneway())continue;
+      if(!alternative.isGoodForCars() || alternative.isRoundabout() ||
+          alternative.isLinktType() || !Float.isFinite(alternative.turnangle) ||
+          Math.abs(alternative.turnangle)<35f ||
+          Math.abs(alternative.turnangle-selected)<30f)return false;
+    }
+    return true;
+  }
+  /** Use before BRouter collects angles from neighboring shape segments. */
+  public static boolean rawOrdinaryContinuation(VoiceHint h) {
+    return h!=null && h.cmd==0 && ordinaryThroughGeometry(h);
+  }
+  private static boolean ordinaryTurnCommand(int cmd) {
+    return cmd==VoiceHint.TL||cmd==VoiceHint.TR||
+      cmd==VoiceHint.TSLL||cmd==VoiceHint.TSLR||
+      cmd==VoiceHint.TSHL||cmd==VoiceHint.TSHR||
+      cmd==VoiceHint.KL||cmd==VoiceHint.KR;
+  }
+  /** Defense in depth for non-aggregated turn commands. A substantial
+   * collective angle may represent another nearby real decision; keep it.
+   * The raw hook is responsible for preventing false aggregation. */
+  static boolean straightFinalTurn(VoiceHint h) {
+    return h!=null && ordinaryTurnCommand(h.cmd) && ordinaryThroughGeometry(h) &&
+      (h.angle==Float.MAX_VALUE || (Float.isFinite(h.angle)&&Math.abs(h.angle)<=20f));
+  }
   /** Incoming link metadata; keep segment indices aligned with route points. */
   public static List<String> linkTags(OsmTrack track){
     List<String> result=new ArrayList<>();
@@ -143,6 +190,7 @@ public final class DriveNavHints {
           break;
         default: continue; // direct, off-route, end, or unsupported command
       }
+      if(straightFinalTurn(h))kind="STRAIGHT";
       result.add(new Hint(i,end,exit,kind,h.cmd==VoiceHint.RNLB));
     }
     // Tagged roundabout with no explicit exit: do not invent a number.

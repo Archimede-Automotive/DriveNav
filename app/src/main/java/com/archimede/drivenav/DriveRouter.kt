@@ -95,7 +95,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
      val rc=RoutingContext().apply{
       localFunction=profile(dir,p,short).absolutePath;memoryclass=64;setAlternativeIdx(alternative)
       driveNavContinuation=java.util.function.BiPredicate { track,hint ->
-       cont.isActive&&(DriveNavHints.noDrivableChoice(hint)||roadContinuity?.proven(track,hint)==true)
+       cont.isActive&&(DriveNavHints.rawOrdinaryContinuation(hint)||DriveNavHints.noDrivableChoice(hint)||roadContinuity?.proven(track,hint)==true)
       }
       if(single&&forceHeading&&heading!=null&&heading in 0..359){startDirection=heading;forceUseStartDirection=true}
       if(raw!=null)driveNavRawTrack=raw.track

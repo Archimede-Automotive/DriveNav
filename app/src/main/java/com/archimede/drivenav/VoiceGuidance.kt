@@ -11,7 +11,7 @@ internal class VoiceGuidance{
   val stage=when{a.metres<=near->2;a.metres<=far->1;else->0}
   if(stage<=(spoken[a.hint.index]?:0))return null
   val text=if(stage==1)"Tra ${distancePhrase(a.metres)}, "+phrase(a.hint).replaceFirstChar{it.lowercase()}else phrase(a.hint)
-  return Prompt(a.hint.index,stage,text+if(stage==2&&a.next!=null)". Poi "+phrase(a.next).replaceFirstChar{it.lowercase()}else "")
+  return Prompt(a.hint.index,stage,text+if(stage==2&&a.next!=null&&a.next.kind!=ManeuverKind.STRAIGHT)". Poi "+phrase(a.next).replaceFirstChar{it.lowercase()}else "")
  }
  fun mark(p:Prompt){spoken[p.index]=p.stage}
  companion object{

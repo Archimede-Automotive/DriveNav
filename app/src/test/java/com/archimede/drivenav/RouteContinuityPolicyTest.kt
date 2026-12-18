@@ -40,4 +40,15 @@ class RouteContinuityPolicyTest {
   assertFalse(RouteContinuityPolicy.proven(before,node,after,CandidateBatch(CandidateStatus.STALE,listOf(inEdge,outEdge)),now))
   assertFalse(RouteContinuityPolicy.proven(before,node,after,CandidateBatch(CandidateStatus.NO_DATA),now))
  }
+ @Test fun slightCurveWithDistinctCrossStreetIsSameRoadButAmbiguousForkIsNot(){
+  val north=RoutePoint(node.lat+0.00015,node.lon+0.000005)
+  val cross=RoutePoint(node.lat,node.lon+0.00015)
+  val o=edge(node,north,100,1,2,3,"Via Uno")
+  val branchEdge=edge(node,cross,200,0,2,4,"Via Due")
+  fun check(vararg candidates:SegmentCandidate)=RouteContinuityPolicy.proven(before,node,north,CandidateBatch(CandidateStatus.READY,candidates.toList()),now)
+  assertTrue(check(inEdge,o,branchEdge))
+  assertTrue(check(inEdge,o.copy(wayId=101,sequence=0),branchEdge))
+  assertFalse(check(inEdge,o.copy(wayId=101,sequence=0,name="Via Due"),branchEdge))
+  assertFalse(check(inEdge,o,branchEdge.copy(name="Via Uno")))
+ }
 }
