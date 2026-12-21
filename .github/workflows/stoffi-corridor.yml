@@ -1,0 +1,57 @@
+name: Stoffi corridor legacy-vs-aligned evidence (no release)
+on:
+  push:
+    branches: [audit/stoffi-corridor-20261221]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRIVENAV_CORRIDOR_WORK: ${{ runner.temp }}/stoffi
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare pinned engine and validate diagnostic
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/national-rd5/stoffi_corridor.py
+          bash scripts/prepare_drivenav_brouter.sh
+          python3 baseline/DriveHome/scripts/fetch_offline_glyphs.py
+      - name: Recover sealed research data without rebuilding and derive public corridor fixtures
+        run: |
+          set -euo pipefail
+          w="$DRIVENAV_CORRIDOR_WORK"; mkdir -p "$w/italy"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16978375581/zip" > "$w/research.zip"
+          python scripts/national-rd5/stoffi_corridor.py "$w/research.zip" "$w"
+          rm "$w/research.zip"
+      - name: Recover exactly the published Italy maps and verify hashes
+        run: |
+          set -euo pipefail
+          w="$DRIVENAV_CORRIDOR_WORK"
+          gh release download data-IT-47306287174 --pattern 'DriveNav-Italia-*.zip' --pattern manifest-library.json --dir "$w/italy"
+          (cd "$w/italy"; printf '%s\n' 'ba2a09cadccdd874cbba87175c28b6ee6268d7c3a74df219418bd8479397a420  DriveNav-Italia-01-di-02.zip' 'e9d4d380cd96aa4eeee7e797a7fce6aeace080f35c24caa22068dba1658cd54a  DriveNav-Italia-02-di-02.zip' '74177b5b59267f525ba3c05854ea91bc981d3b57b3bd7a2b085a3f22621b7101  manifest-library.json' | sha256sum -c -)
+          python scripts/prepare_toll_audit.py "$w/italy" "$w/rd5"
+          rm -rf "$w/italy"
+      - name: Run only the real graph and production-filter diagnostic
+        run: |
+          set -euo pipefail
+          gradle :app:testDebugUnitTest --tests '*StoffiCorridorAuditTest' --no-daemon --stacktrace --info
+          echo "Evidence only. No package, no publication, no data activation."
