@@ -11,7 +11,6 @@ jobs:
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
-      DRIVENAV_CORRIDOR_WORK: ${{ runner.temp }}/stoffi
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +31,7 @@ jobs:
       - name: Prepare pinned engine and validate diagnostic
         run: |
           set -euo pipefail
+          echo "DRIVENAV_CORRIDOR_WORK=$RUNNER_TEMP/stoffi" >> "$GITHUB_ENV"
           python -m py_compile scripts/national-rd5/stoffi_corridor.py
           bash scripts/prepare_drivenav_brouter.sh
           python3 baseline/DriveHome/scripts/fetch_offline_glyphs.py
