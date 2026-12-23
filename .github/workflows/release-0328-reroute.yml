@@ -1,0 +1,150 @@
+name: DriveNav 0.3.28 reroute and small roads signed road test
+on:
+  push:
+    branches: [release/0.3.28-reroute]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency: drivenav-release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify published search snapshot contract
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/north-contract"
+          gh release download data-IT-47306287174 --pattern manifest-library.json --dir "$RUNNER_TEMP/north-contract"
+          python3 scripts/check_search_snapshot.py "$RUNNER_TEMP/north-contract/manifest-library.json"
+      - name: Prepare pinned BRouter and reviewed objective patch
+        run: bash scripts/prepare_drivenav_brouter.sh
+      - name: Prepare pinned offline glyphs
+        run: python3 baseline/DriveHome/scripts/fetch_offline_glyphs.py
+      - run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon --stacktrace
+      - name: Verify manifest
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/permissions.txt"
+          cat "$RUNNER_TEMP/permissions.txt"
+          if grep -E 'uses-permission:.*(ACCESS_BACKGROUND_LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
+          for permission in INTERNET ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION; do grep -F "android.permission.$permission" "$RUNNER_TEMP/permissions.txt"; done
+          if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.(ACCESS_(FINE|COARSE)_LOCATION|FOREGROUND_SERVICE_LOCATION)"; then exit 1; fi
+      - name: Verify standalone UI and runtime wiring
+        run: python3 scripts/check_standalone_runtime.py
+      - name: Check approved predecessor, evidence and inactive research catalogue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == "Archimede-Automotive/DriveNav" ]]
+          [[ "$GITHUB_REF" == "refs/heads/release/0.3.28-reroute" ]]
+          [[ "$(git rev-parse HEAD^)" == "3396265174179cbb2808ed83e1b8162c1fbfa022" ]]
+          [[ "$(git diff --name-only HEAD^ HEAD)" == ".github/workflows/release-0328-reroute.yml" ]]
+          grep -Eq '^[[:space:]]*versionCode = 36[[:space:]]*$' app/build.gradle.kts
+          grep -Eq '^[[:space:]]*versionName = "0.3.28"[[:space:]]*$' app/build.gradle.kts
+          grep -Fx ' private val plans:List<NationalInstallPlan> = emptyList()' app/src/main/java/com/archimede/drivenav/NationalRuntime.kt
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51279994340" | jq -e --arg sha "3396265174179cbb2808ed83e1b8162c1fbfa022" '.status == "completed" and .conclusion == "success" and .head_sha == $sha' >/dev/null
+          # Never treat a failed API query as proof that the version is unused.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/release-tags.txt"
+          if grep -Fx v0.3.28 "$RUNNER_TEMP/release-tags.txt"; then exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v0.3.28" | jq -e 'length == 0' >/dev/null
+          python3 - <<'PY'
+          import os,pathlib,xml.etree.ElementTree as ET
+          files=list(pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          assert files
+          n=0;skips=0
+          required={'DriveNavHintsTest':14,'RouteContinuityPolicyTest':9,'ManeuverPolicyTest':5,'SmoothGuidanceTest':3,'DeviationEvidenceTest':4,'RouteProfileTuningTest':2}
+          for f in files:
+              t=ET.parse(f).getroot()
+              full=t.attrib["name"];name=full.split(".")[-1]
+              fail=int(t.attrib.get("failures",0));err=int(t.attrib.get("errors",0));skip=int(t.attrib.get("skipped",0))
+              count=int(t.attrib["tests"]);n+=count;skips+=skip
+              print("TEST_XML",full,count,fail,err,skip)
+              assert fail==err==0,full
+              if skip:
+                  # Only the existing audit gated on a separately supplied RD5 dataset.
+                  # Its code is unchanged; do not report this case as executed/passed.
+                  assert full=="com.archimede.drivenav.PublishedRd5TollAuditTest" and count==skip==1 and not os.getenv("DRIVENAV_AUDIT_RD5"),full
+                  cases=[c for c in t.findall("testcase") if c.find("skipped") is not None]
+                  assert len(cases)==1 and cases[0].attrib.get("name")=="pegognagaMirandolaPadova",full
+                  print("DEDICATED_RD5_AUDIT_NOT_RUN",full,cases[0].attrib["name"])
+              if name in required:assert skip==0,full
+              if name in required:
+                  assert count>=required.pop(name),name
+                  print("REQUIRED_TEST_SUITE",name,count)
+          assert not required,required
+          assert n>=230 and n-skips>=229 and skips<=1,(n,skips)
+          print("INTEGRATED_UNIT_TESTS",n,"EXECUTED",n-skips,"SKIPPED",skips)
+          PY
+      - name: Sign and verify permanent certificate
+        env:
+          KEYSTORE_B64: ${{ secrets.DRIVENAV_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DRIVENAV_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.DRIVENAV_KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.DRIVENAV_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_B64:?Missing permanent keystore}"
+          : "${STORE_PASSWORD:?Missing store password}"
+          : "${KEY_PASSWORD:?Missing key password}"
+          [[ "$EXPECTED_CERT" == "fbdf6057fdf2f55bab8a8664bf565e2354168b7be6285c09512dc6b60c4adcc2" ]]
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/drivenav.p12"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/drivenav.p12"
+          version=$(sed -nE 's/.*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/drivenav.p12" --ks-key-alias drivenav --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "DriveNav-$version-test.apk" app/build/outputs/apk/debug/app-debug.apk
+          "$tools/apksigner" verify --verbose --print-certs "DriveNav-$version-test.apk" | tee "$RUNNER_TEMP/cert.txt"
+          [[ "$(grep -Ec '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt")" == 1 ]]
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/cert.txt"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Verify signed package and publish test APK only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" == "0.3.28" ]]
+          sha=$(git rev-parse HEAD)
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/0.3.28-reroute" --jq .object.sha)
+          [[ "$head_sha" == "$sha" ]]
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "DriveNav-$VERSION-test.apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.archimede.drivenav' versionCode='36' versionName='0.3.28'" "$RUNNER_TEMP/badging.txt"
+          sha256sum "DriveNav-$VERSION-test.apk" > "DriveNav-$VERSION-test.apk.sha256"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/release-tags.txt"
+          if grep -Fx "v$VERSION" "$RUNNER_TEMP/release-tags.txt"; then exit 1; fi
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" | jq -e 'length == 0' >/dev/null
+          printf '%s\n' 'Signed road-test candidate: faster rerouting (single search pass, deviation confirmed after 4 s, fast path 2 s); gravel roads no longer priced at walking speed; untagged and grade1/2 tracks usable as last resort on time routes. Times measured on a server JVM, not on a phone. A private track with no access tag in the map may be proposed. Some city-centre destinations still fail (pre-existing). No physical road test yet. Existing maps and data preserved. Details: docs/qa/2026-12-23-ricalcolo-strade-piccole.md' > "$RUNNER_TEMP/release-notes.txt"
+          gh release create "v$VERSION" "DriveNav-$VERSION-test.apk" "DriveNav-$VERSION-test.apk.sha256" --target "$sha" --title "DriveNav $VERSION – Test" --notes-file "$RUNNER_TEMP/release-notes.txt" --prerelease
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" > "$RUNNER_TEMP/published.json"
+          python3 - <<'PY'
+          import json,hashlib,pathlib,os
+          r=json.load(open(os.environ["RUNNER_TEMP"]+"/published.json"))
+          assert r["prerelease"] and not r["draft"] and r["target_commitish"]==os.environ["GITHUB_SHA"]
+          a={x["name"]:x for x in r["assets"]}
+          assert set(a)=={"DriveNav-0.3.28-test.apk","DriveNav-0.3.28-test.apk.sha256"}
+          for name,x in a.items():
+              p=pathlib.Path(name)
+              assert p.stat().st_size==x["size"]
+              assert x["digest"]=="sha256:"+hashlib.sha256(p.read_bytes()).hexdigest()
+          print("SIGNED_TEST_RELEASE_VERIFIED",r["html_url"])
+          PY
