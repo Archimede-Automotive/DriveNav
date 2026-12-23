@@ -1,0 +1,77 @@
+# Ricalcolo lento e strade piccole — consegna del 23/12/2026
+
+Ramo: `fix/reroute-smallroads-20261223`, partito da `release/0.3.27-nav22` (7c974fc).
+Stato: **da compilare in CI e provare su strada**. Nessuna release, `versionName` invariata, non unito a `main`.
+
+## Segnalazione
+1. Il ricalcolo è ancora lento.
+2. Alcune strade piccole non vengono trovate né considerate.
+
+## Cause trovate
+- Il profilo `car-vario` di BRouter esegue due passaggi: il secondo (`pass2coefficient` = 0, predefinito) è la parte più costosa.
+- La deviazione veniva confermata dopo 5 s (2,5 s nel percorso rapido).
+- `highway=track` senza tag di accesso era escluso (`use_offroad=false`).
+- Le superfici ghiaia, compattato, terra ecc. valevano 2 km/h (1 km/h con «Evita sterrati»), e `tracktype=grade2` 5 km/h.
+
+## Modifiche
+| File | Modifica |
+|---|---|
+| `RouteProfileTuning.kt` (nuovo) | `pass2coefficient=-1`; sterrato 2→20 km/h (con «Evita sterrati» 1→2); grade2 5→15 (2→3); carraie senza tracktype o grade1/2 ammesse come ultima risorsa (8 km/h; grade1 30) |
+| `DriveRouter.kt` | applica il profilo sopra |
+| `DeviationEvidence.kt` | conferma 5→4 s, rapida 2,5→2 s |
+| `RouteProfileTuningTest.kt` (nuovo) | attivazione carraie e blocco se il profilo cambia |
+| `.github/workflows/verify-reroute-smallroads.yml` | solo test e APK di debug |
+
+Le carraie aggiunte sono disattivate nel percorso più breve (ignora la velocità) e con «Evita sterrati».
+Gli accessi vietati (`access=private/no`, `motor_vehicle=no` ecc.) restano vietati.
+Ogni sostituzione nel profilo deve trovare esattamente un punto, altrimenti il calcolo si ferma con errore.
+
+## Misure
+BRouter `4d2639a` con le patch del repository, RD5 della release `data-IT-47306287174`, JVM su server (2 CPU, `memoryclass=64`), **non su telefono**.
+Il profilo generato dal codice Kotlin è stato confrontato con quello misurato (identico).
+
+Ricalcolo completo da un punto deviato, partenza Mirandola:
+
+| Verso | Prima | Dopo |
+|---|---|---|
+| Firenze | 1486 ms | 630 ms |
+| Rimini | 1634 ms | 651 ms |
+| Torino | 5923 ms | 1895 ms |
+
+Sui sei percorsi riusciti (Mantova, Verona, Bologna, Firenze, Rimini, Torino) durate uguali, salvo Mantova (+1 min, −3,5 km sul primo calcolo).
+
+Destinazioni campione nella zona di Mirandola (raggiunta = fine percorso entro 100 m):
+
+| Campione | Prima | Dopo |
+|---|---|---|
+| 150 su carraie, percorso veloce | 19 | 124 |
+| 150 su strade normali, percorso veloce | 150 | 150, durate invariate |
+| 150 su carraie, percorso breve | 19 | 19 |
+| 150 su strade normali, percorso breve | 150 | 150, durata mediana invariata, massimo +23% |
+
+Zona 44,75–45,00 N / 10,90–11,25 E: strade escluse 687→187 km, strade a passo d'uomo (≤5 km/h) 79→3 km
+(conteggio per segmento sui tag highway track, path, service, residential, unclassified e superiori).
+
+## Verifiche fatte e mancanti
+- Superati: `DeviationEvidenceTest` e `RouteProfileTuningTest` (6 test), compilati con kotlinc 2.0.21.
+- Non eseguiti qui: resto dei test, lint, build Android (rete della sessione senza Google Maven). Li esegue il workflow.
+- Nessuna prova su dispositivo o su strada.
+- Gli script di misura erano temporanei e non sono nel repository.
+
+## Rischi
+- Una strada privata senza tag di accesso in mappa può essere proposta.
+- Conferma più rapida: possibili ricalcoli inutili con GPS impreciso.
+
+## Aperto
+- «target island detected» verso alcuni punti di centro città (es. 45,4850 N 9,2040 E, Milano): presente anche prima.
+- Strade mancanti nella mappa stessa: serve un esempio preciso per verificarle.
+- Tempi reali sul telefono: leggere «Ultimo ricalcolo» nelle impostazioni.
+- Restano le segnalazioni NAV-19…23.
+
+## Prossimi passi
+1. Controllare l'esito del workflow.
+2. Provare su strada: deviazioni volontarie, arrivo su strada bianca, centro abitato con GPS debole.
+3. Se va bene: nuova versione, release firmata, unione in `main`.
+
+L'APK di debug del workflow è firmata con una chiave diversa: **non si installa sopra** la versione firmata.
+Non disinstallare l'app esistente per provarla (si perderebbero le mappe private): usare un altro dispositivo, oppure aspettare una release firmata.

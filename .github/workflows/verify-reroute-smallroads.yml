@@ -1,0 +1,33 @@
+name: Verifica ricalcolo e strade piccole
+# Solo test e APK di debug: nessuna firma, nessuna release.
+on:
+  push:
+    branches: [fix/reroute-smallroads-20261223]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: bash scripts/prepare_drivenav_brouter.sh
+      - run: python3 baseline/DriveHome/scripts/fetch_offline_glyphs.py
+      - run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveNav-debug-ricalcolo
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
