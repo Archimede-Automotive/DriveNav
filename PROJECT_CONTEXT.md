@@ -176,4 +176,4 @@ Aggiornamento: archivio baseline completato e verificato 105/105 SHA e mode, com
 
 
 ## Ricalcolo e strade piccole — 23/12/2026
-Dettagli e stato: [docs/qa/2026-12-23-ricalcolo-strade-piccole.md](docs/qa/2026-12-23-ricalcolo-strade-piccole.md). Ramo fix/reroute-smallroads-20261223, CI superata, da provare su strada.
+Dettagli e stato: [docs/qa/2026-12-23-ricalcolo-strade-piccole.md](docs/qa/2026-12-23-ricalcolo-strade-piccole.md). Ramo fix/reroute-smallroads-20261223, release firmata v0.3.28 pubblicata, da provare su strada.

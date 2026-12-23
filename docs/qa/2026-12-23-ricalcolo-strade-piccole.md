@@ -70,7 +70,8 @@ Zona 44,75–45,00 N / 10,90–11,25 E: strade escluse 687→187 km, strade a pa
 
 ## Prossimi passi
 1. Provare su strada: deviazioni volontarie, arrivo su strada bianca, centro abitato con GPS debole.
-2. Se va bene: nuova versione, release firmata, unione in `main`.
+2. Se va bene: unione in `main`.
 
-L'APK di debug del workflow è firmata con una chiave diversa: **non si installa sopra** la versione firmata.
-Non disinstallare l'app esistente per provarla (si perderebbero le mappe private): usare un altro dispositivo, oppure aspettare una release firmata.
+## Release
+[v0.3.28](https://github.com/Archimede-Automotive/DriveNav/releases/tag/v0.3.28), APK firmato con il certificato permanente, pubblicato il 23/12/2026 ([run 51280560974](https://github.com/Archimede-Automotive/DriveNav/actions/runs/51280560974), ramo `release/0.3.28-reroute`).
+Si installa sopra la versione firmata esistente: **non disinstallare** (si perderebbero le mappe private).
