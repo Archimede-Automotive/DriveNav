@@ -6,8 +6,8 @@ android {
   applicationId = "com.archimede.drivenav"
   minSdk = 26
   targetSdk = 35
-  versionCode = 35
-  versionName = "0.3.27"
+  versionCode = 36
+  versionName = "0.3.28"
  }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }

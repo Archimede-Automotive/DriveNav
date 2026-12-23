@@ -1,7 +1,7 @@
 # Ricalcolo lento e strade piccole — consegna del 23/12/2026
 
 Ramo: `fix/reroute-smallroads-20261223`, partito da `release/0.3.27-nav22` (7c974fc).
-Stato: **build, test e lint superati in CI; da provare su strada**. Nessuna release, `versionName` invariata, non unito a `main`.
+Stato: **build, test e lint superati in CI; da provare su strada**. Versione 0.3.28 (code 36), non unita a `main`.
 
 ## Segnalazione
 1. Il ricalcolo è ancora lento.
