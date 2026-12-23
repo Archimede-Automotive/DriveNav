@@ -1,7 +1,7 @@
 # Ricalcolo lento e strade piccole — consegna del 23/12/2026
 
 Ramo: `fix/reroute-smallroads-20261223`, partito da `release/0.3.27-nav22` (7c974fc).
-Stato: **da compilare in CI e provare su strada**. Nessuna release, `versionName` invariata, non unito a `main`.
+Stato: **build, test e lint superati in CI; da provare su strada**. Nessuna release, `versionName` invariata, non unito a `main`.
 
 ## Segnalazione
 1. Il ricalcolo è ancora lento.
@@ -54,7 +54,7 @@ Zona 44,75–45,00 N / 10,90–11,25 E: strade escluse 687→187 km, strade a pa
 
 ## Verifiche fatte e mancanti
 - Superati: `DeviationEvidenceTest` e `RouteProfileTuningTest` (6 test), compilati con kotlinc 2.0.21.
-- Non eseguiti qui: resto dei test, lint, build Android (rete della sessione senza Google Maven). Li esegue il workflow.
+- CI: tutti i test unitari, lint e build di debug superati ([run 51277759651](https://github.com/Archimede-Automotive/DriveNav/actions/runs/51277759651), APK di debug conservato 7 giorni).
 - Nessuna prova su dispositivo o su strada.
 - Gli script di misura erano temporanei e non sono nel repository.
 
@@ -69,9 +69,8 @@ Zona 44,75–45,00 N / 10,90–11,25 E: strade escluse 687→187 km, strade a pa
 - Restano le segnalazioni NAV-19…23.
 
 ## Prossimi passi
-1. Controllare l'esito del workflow.
-2. Provare su strada: deviazioni volontarie, arrivo su strada bianca, centro abitato con GPS debole.
-3. Se va bene: nuova versione, release firmata, unione in `main`.
+1. Provare su strada: deviazioni volontarie, arrivo su strada bianca, centro abitato con GPS debole.
+2. Se va bene: nuova versione, release firmata, unione in `main`.
 
 L'APK di debug del workflow è firmata con una chiave diversa: **non si installa sopra** la versione firmata.
 Non disinstallare l'app esistente per provarla (si perderebbero le mappe private): usare un altro dispositivo, oppure aspettare una release firmata.
