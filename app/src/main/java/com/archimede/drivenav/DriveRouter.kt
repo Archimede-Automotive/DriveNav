@@ -53,6 +53,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
   p=set(p,"avoid_unpaved",prefs.unpaved.toString())
   p=set(p,"vmax","130")
   p=set(p,"turnInstructionMode","3")
+  p=RouteProfileTuning.apply(p,short,prefs.unpaved)
   p=p.replace("---context:way","assign drivenav_shortest = "+short+"\nassign drivenav_avoid_ferry = "+prefs.ferry+"\nassign processUnusedTags = true\nassign turnInstructionRoundabouts = true\n\n---context:way")
   require(p.contains("else if is_avoided_motorway then 10"))
   p=p.replace("else if is_avoided_motorway then 10","else if is_avoided_motorway then 10000\n  else if and drivenav_avoid_ferry route=ferry then 10000")
