@@ -1,0 +1,61 @@
+name: Stage reviewed standalone data for distribution
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['.github/workflows/stage-standalone-data.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/feature/standalone-offline-20261214'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch and verify exact reviewed release data
+        run: |
+          set -euo pipefail
+          mkdir reviewed
+          gh release download data-signals-it-nord-est-20261213 --repo "$GITHUB_REPOSITORY" --pattern DriveNav-nord-est-signals.csv --pattern SHA256SUMS.txt --pattern ATTRIBUTION.txt --dir reviewed
+          cd reviewed
+          echo "42f3826bfab57658bf50338aedcb24cae7d8ded4f981068c177e8225dfa2a158  DriveNav-nord-est-signals.csv" | sha256sum -c -
+          echo "44f7e57fdde9834a7a4a0e69bcb6ca17e3e24d4a74203877193c298815ac5ac8  ATTRIBUTION.txt" | sha256sum -c -
+          echo "af306877059eda1e11c9e2466c0dc4bbd7d864a5efbd5d0f24dcd61c3f03657e  SHA256SUMS.txt" | sha256sum -c -
+          test "$(wc -c < DriveNav-nord-est-signals.csv)" -eq 226134
+      - name: Stage only verified data in an isolated private data-only ref
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, json, os, pathlib, subprocess
+          repo=os.environ["GITHUB_REPOSITORY"]
+          prefix=f"repos/{repo}"
+          ref="data/signals-it-nord-est-20261213"
+          files=["DriveNav-nord-est-signals.csv","SHA256SUMS.txt","ATTRIBUTION.txt"]
+          def api(path,method="GET",payload=None,check=True):
+              args=["gh","api","--method",method,f"{prefix}/{path}"]
+              if payload is not None:
+                  args+=["--input","-"]
+              result=subprocess.run(args,input=json.dumps(payload) if payload is not None else None,text=True,capture_output=True)
+              if result.returncode:
+                  if check: raise RuntimeError(f"GitHub API {method} {path}: {result.stderr[:300]}")
+                  return None
+              return json.loads(result.stdout)
+          entries=[]
+          for name in files:
+              data=(pathlib.Path("reviewed")/name).read_bytes()
+              blob=api("git/blobs","POST",{"content":base64.b64encode(data).decode(),"encoding":"base64"})
+              entries.append({"path":name,"mode":"100644","type":"blob","sha":blob["sha"]})
+          tree=api("git/trees","POST",{"tree":entries})["sha"]
+          old=api(f"git/ref/heads/{ref}",check=False)
+          if old is None:
+              commit=api("git/commits","POST",{"message":"Verified ODbL Nord-Est signals snapshot (data only)","tree":tree,"parents":[]})["sha"]
+              api("git/refs","POST",{"ref":f"refs/heads/{ref}","sha":commit})
+          verified=api(f"git/ref/heads/{ref}")["object"]["sha"]
+          actual=api(f"git/commits/{verified}")
+          assert actual["tree"]["sha"]==tree, "Existing data ref differs; refuse overwrite"
+          print("Verified private data-only ref:",ref,verified)
+          PY

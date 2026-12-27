@@ -1,0 +1,85 @@
+name: DriveNav standalone traffic signal dataset
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['scripts/build_signals.py','.github/workflows/standalone-signals.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install osmium==4.3.2
+      - name: Fetch dated OSM Nord-Est candidate and verify publisher checksum
+        run: |
+          set -euo pipefail
+          base=https://download.geofabrik.de/europe/italy/nord-est
+          snapshot=nord-est-261213.osm.pbf
+          fetch() {
+            local url="$1" file="$2" max="$3" timeout="$4" status
+            status=$(curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-time "$timeout" --max-filesize "$max" --output "$file" --write-out '%{http_code}' "$url")
+            [[ "$status" == 200 ]]
+            echo "HTTP $status; $(wc -c < "$file") bytes; $url"
+          }
+          fetch "$base/$snapshot.md5" source.md5 1024 60
+          expected=$(awk 'NR==1 {print $1}' source.md5)
+          [[ "$expected" =~ ^[0-9a-f]{32}$ ]]
+          # Previous run received 544960512 of 628690879 bytes in 1200 s.
+          # Allow a bounded slower transfer; keep size, HTTPS and integrity gates.
+          fetch "$base/$snapshot" source.osm.pbf 1000000000 2700
+          echo "$expected  source.osm.pbf" | md5sum -c -
+          python - <<'PY'
+          import osmium
+          reader = osmium.io.Reader("source.osm.pbf")
+          try:
+              stamp = reader.header().get("osmosis_replication_timestamp")
+              assert stamp, "PBF timestamp missing"
+              print("Verified PBF timestamp:", stamp)
+          finally:
+              reader.close()
+          PY
+          sha=$(sha256sum source.osm.pbf | cut -d' ' -f1)
+          [[ "$sha" == "ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37" ]]
+          echo "SOURCE_SHA256=$sha" >> "$GITHUB_ENV"
+          echo "Candidate source SHA256: $sha"
+      - name: Generate and verify signal dataset
+        run: |
+          set -euo pipefail
+          python scripts/build_signals.py source.osm.pbf DriveNav-nord-est-signals.csv --source-sha256 "$SOURCE_SHA256"
+          sha256sum DriveNav-nord-est-signals.csv
+          wc -c DriveNav-nord-est-signals.csv
+          wc -l DriveNav-nord-est-signals.csv
+          echo 'OpenStreetMap contributors — ODbL 1.0; Geofabrik Nord-Est candidate snapshot; cartographic points only.'
+          test "$(wc -c < DriveNav-nord-est-signals.csv)" -eq 226134
+          test "$(wc -l < DriveNav-nord-est-signals.csv)" -eq 6846
+          echo "42f3826bfab57658bf50338aedcb24cae7d8ded4f981068c177e8225dfa2a158  DriveNav-nord-est-signals.csv" | sha256sum -c -
+          sha256sum DriveNav-nord-est-signals.csv > SHA256SUMS.txt
+          printf '%s\n' 'OpenStreetMap contributors — ODbL 1.0' 'https://www.openstreetmap.org/copyright' 'Source: https://download.geofabrik.de/europe/italy/nord-est/nord-est-261213.osm.pbf' 'Source SHA256: ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37' 'Source timestamp: 2026-12-13T21:20:59Z' '6844 cartographic traffic signals; no live signal status or enforcement claims.' > ATTRIBUTION.txt
+      - name: Preserve exact reviewed dataset in private GitHub Releases
+        if: github.ref == 'refs/heads/feature/standalone-offline-20261214'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=data-signals-it-nord-est-20261213
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Existing release preserved; verify existing bytes."
+          else
+            gh release create "$tag" DriveNav-nord-est-signals.csv SHA256SUMS.txt ATTRIBUTION.txt --target "$GITHUB_SHA" --title "DriveNav data — Nord-Est traffic signals 2026-12-13" --notes "Data only. OSM/ODbL attribution included. Verified snapshot reproduced from run 49354221672. No APK." --prerelease
+          fi
+          mkdir published
+          gh release download "$tag" --pattern DriveNav-nord-est-signals.csv --pattern SHA256SUMS.txt --pattern ATTRIBUTION.txt --dir published
+          (cd published && sha256sum -c SHA256SUMS.txt)
+          cmp DriveNav-nord-est-signals.csv published/DriveNav-nord-est-signals.csv
+          cmp SHA256SUMS.txt published/SHA256SUMS.txt
+          cmp ATTRIBUTION.txt published/ATTRIBUTION.txt

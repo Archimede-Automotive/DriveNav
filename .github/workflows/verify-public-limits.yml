@@ -1,0 +1,54 @@
+name: Verify public limits release download
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['.github/workflows/verify-public-limits.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'Archimede-Automotive/DriveNav' && github.ref == 'refs/heads/feature/standalone-offline-20261214' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download exact public data release without authentication
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, urllib.request, urllib.parse, tempfile
+          from pathlib import Path
+          BASE="https://github.com/Archimede-Automotive/DriveNav/releases/download/data-limits-it-nord-est-20261213/"
+          HOSTS={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com"}
+          PINS={
+              "DriveRoad-nord-est-v2-pilot.sqlite.gz": (362628232,"079765f292fed73cdedc593cc3741557b50c908436858b4fc9616e95e5e2bc3e"),
+              "manifest.json": (724,"70d170d637733890ac6475768f347a5c23a4b333707477cb436a3ea8972811ac"),
+              "ATTRIBUTION.txt": (273,"896e1c014d40dbff47a60e74908519b9c0000af32a20835dee619929ff8ed014")
+          }
+          class SafeRedirect(urllib.request.HTTPRedirectHandler):
+              max_redirections=3
+              max_repeats=1
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  u=urllib.parse.urlsplit(newurl)
+                  if u.scheme!="https" or u.hostname not in HOSTS or u.port not in (None,443) or u.username is not None or u.password is not None or u.fragment:
+                      raise ValueError("Unapproved release redirect")
+                  print("Redirect host:",u.hostname)
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),SafeRedirect())
+          with tempfile.TemporaryDirectory() as d:
+              for name,(expected_bytes,expected_sha) in PINS.items():
+                  digest=hashlib.sha256(); count=0
+                  request=urllib.request.Request(BASE+name,headers={"Accept-Encoding":"identity","User-Agent":"DriveNav-public-data-verification"})
+                  # Do not log redirect query strings, signed URLs, or HTTP response bodies.
+                  with opener.open(request,timeout=60) as response:
+                      assert response.status==200
+                      host=urllib.parse.urlsplit(response.geturl()).hostname
+                      assert host in HOSTS
+                      with (Path(d)/name).open("wb") as out:
+                          for chunk in iter(lambda:response.read(1024*1024),b""):
+                              count+=len(chunk)
+                              if count>expected_bytes: raise ValueError("Size exceeds pinned bytes")
+                              digest.update(chunk);out.write(chunk)
+                  assert count==expected_bytes and digest.hexdigest()==expected_sha, "Public download integrity mismatch"
+                  print("PUBLIC VERIFIED",name,count,digest.hexdigest(),"final host:",host)
+              print("PASS: public release downloadable without credentials.")
+          PY

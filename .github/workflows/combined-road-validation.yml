@@ -1,0 +1,160 @@
+name: DriveNav combined national and road regression gate
+on:
+  push:
+    branches: [feature/road-validation-20261216]
+permissions:
+  contents: read
+concurrency:
+  group: drivenav-combined-road-20261216
+  cancel-in-progress: false
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Verify published search snapshot contract
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/north-contract"
+          gh release download data-IT-47306287174 --pattern manifest-library.json --dir "$RUNNER_TEMP/north-contract"
+          python3 scripts/check_search_snapshot.py "$RUNNER_TEMP/north-contract/manifest-library.json"
+      - name: Prepare pinned BRouter and reviewed objective patch
+        run: bash scripts/prepare_drivenav_brouter.sh
+      - name: Prepare pinned offline glyphs
+        run: python3 baseline/DriveHome/scripts/fetch_offline_glyphs.py
+      - run: gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon --stacktrace
+      - name: Verify manifest
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/permissions.txt"
+          cat "$RUNNER_TEMP/permissions.txt"
+          if grep -E 'uses-permission:.*(ACCESS_BACKGROUND_LOCATION|EXTERNAL_STORAGE|MANAGE_EXTERNAL|RECORD_AUDIO|CAMERA|CONTACTS|SMS|CALL_LOG|QUERY_ALL_PACKAGES|AD_ID|SYSTEM_ALERT_WINDOW)' "$RUNNER_TEMP/permissions.txt"; then exit 1; fi
+          for permission in INTERNET ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION FOREGROUND_SERVICE FOREGROUND_SERVICE_LOCATION; do grep -F "android.permission.$permission" "$RUNNER_TEMP/permissions.txt"; done
+          if grep -E "uses-permission:.*LOCATION" "$RUNNER_TEMP/permissions.txt" | grep -vE "android.permission.(ACCESS_(FINE|COARSE)_LOCATION|FOREGROUND_SERVICE_LOCATION)"; then exit 1; fi
+      - name: Verify standalone UI and runtime wiring
+        run: python3 scripts/check_standalone_runtime.py
+  national:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify source contract and canonical road policy
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s scripts/national-rd5 -p 'test_*.py' -v
+          bash -n scripts/national-rd5/build_rd5.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          python -m pip install osmium==4.3.2
+          gradle -p tools/road-policy --no-daemon pilotJar
+          PILOT_JAR="$PWD/tools/road-policy/build/pilot/drivenav-policy.jar" python -m unittest discover -s scripts/localroad -p 'test_*.py' -v
+      - name: Acquire and seal the exact reviewed national PBF
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national"
+          mkdir -p "$w"
+          url=https://download.geofabrik.de/europe/italy/italy-261213.osm.pbf
+          curl --head --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-time 60 "$url" > "$w/headers"
+          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 4096 "$url.md5" -o "$w/source.md5"
+          python scripts/national-rd5/source_contract.py probe "$w/headers" "$w/source.md5" "$w/preflight.json"
+          python - "$w/preflight.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1]))
+          assert p["bytes"]==2261648481 and p["publisher_md5"]=="e2dd0862fbbd595a3288c17a3e1c86fb"
+          assert p["resource_preflight"]["eligible"],"Insufficient resources"
+          PY
+          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --retry 1 --max-time 5400 --max-filesize 2261648481 "$url" -o "$w/source.pbf"
+          python scripts/national-rd5/source_contract.py seal "$w/preflight.json" "$w/source.pbf" "$w/sealed.json"
+          cat "$w/sealed.json"
+      - name: Build full national research RD5 (not installable)
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national"
+          bash scripts/national-rd5/build_rd5.sh "$w/sealed.json" "$w/source.pbf" "$w/rd5"
+      - name: Extract public fixtures and repeat direction checks on national graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national"
+          gh release download data-limits-it-nord-est-20261213 --pattern 'DriveRoad-nord-est-v2-pilot.sqlite.gz' --dir "$w"
+          printf '%s  %s\n' 079765f292fed73cdedc593cc3741557b50c908436858b4fc9616e95e5e2bc3e "$w/DriveRoad-nord-est-v2-pilot.sqlite.gz" | sha256sum -c -
+          gzip -dc "$w/DriveRoad-nord-est-v2-pilot.sqlite.gz" > "$w/roads.sqlite"
+          printf '%s  %s\n' cb85a1a2680ee1600b85023d3edf4f2d802e4f9903ec6db1def32843d38348a9 "$w/roads.sqlite" | sha256sum -c -
+          python scripts/national-rd5/fixtures.py "$w/roads.sqlite" "$w/fixtures.tsv"
+          rm "$w/roads.sqlite" "$w/DriveRoad-nord-est-v2-pilot.sqlite.gz"
+          osmium getid -r "$w/source.pbf" w24961413 w28093910 w26498352 w28147584 w489131455 w282668998 w457647174 w185504890 -o "$w/ways.osm"
+          python scripts/national-rd5/verify_source.py "$w/fixtures.tsv" "$w/ways.osm"
+          python scripts/national-rd5/profiles.py "$w/profiles"
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/rd5/classes" scripts/national-rd5/AlignedDirectionCheck.java scripts/national-rd5/NamedRoadCheck.java
+          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.AlignedDirectionCheck "$w/rd5/segments" "$w/profiles" "$w/fixtures.tsv"
+      - name: Reproduce Via Stoffi with real public OSM coordinates and compare graphs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national"
+          osmium tags-filter "$w/source.pbf" 'w/name=Via Stoffi' -o "$w/stoffi.osm"
+          python scripts/national-rd5/stoffi.py "$w/stoffi.osm" "$w/stoffi.tsv"
+          mkdir -p "$w/legacy/italy"
+          gh release download data-IT-47306287174 --pattern 'DriveNav-Italia-*.zip' --pattern manifest-library.json --dir "$w/legacy/italy"
+          (cd "$w/legacy/italy"; printf '%s\n' 'ba2a09cadccdd874cbba87175c28b6ee6268d7c3a74df219418bd8479397a420  DriveNav-Italia-01-di-02.zip' 'e9d4d380cd96aa4eeee7e797a7fce6aeace080f35c24caa22068dba1658cd54a  DriveNav-Italia-02-di-02.zip' '74177b5b59267f525ba3c05854ea91bc981d3b57b3bd7a2b085a3f22621b7101  manifest-library.json' | sha256sum -c -)
+          python scripts/prepare_toll_audit.py "$w/legacy/italy" "$w/legacy/rd5"
+          set +e
+          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.NamedRoadCheck "$w/legacy/rd5" "$w/legacy/profiles" "$w/stoffi.tsv" published
+          legacy_rc=$?
+          java -Xmx1g -cp "$w/rd5/classes:app/libs/brouter-core-pinned.jar" btools.router.NamedRoadCheck "$w/rd5/segments" "$w/profiles" "$w/stoffi.tsv" aligned
+          aligned_rc=$?
+          set -e
+          rm -rf "$w/legacy"
+          printf 'STOFFI_BASELINE_EXIT %s\nSTOFFI_ALIGNED_EXIT %s\n' "$legacy_rc" "$aligned_rc"
+          test "$aligned_rc" -eq 0
+      - name: Build synchronized national road-information shards from same sealed PBF
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national"
+          python scripts/national-rd5/shards.py "$w/sealed.json" "$w/source.pbf" tools/road-policy/build/pilot/drivenav-policy.jar "$w/road-shards"
+      - name: Preserve data-only research result (never APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: national-research-data-not-installable
+          path: |
+            ${{ runner.temp }}/national/sealed.json
+            ${{ runner.temp }}/national/rd5/research-manifest.json
+            ${{ runner.temp }}/national/rd5/segments/*.rd5
+            ${{ runner.temp }}/national/road-shards/manifest.json
+            ${{ runner.temp }}/national/road-shards/*.sqlite.gz
+            ${{ runner.temp }}/national/fixtures.tsv
+            ${{ runner.temp }}/national/stoffi.tsv
+          retention-days: 7
+          if-no-files-found: warn
+          compression-level: 0

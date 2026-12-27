@@ -1,0 +1,62 @@
+name: National runtime reader validation
+on:
+  push:
+    branches: [feature/national-reader-20261216]
+    paths: ['.github/workflows/national-reader.yml','scripts/national-rd5/prepare_real_reader_fixture.py','app/src/**','app/build.gradle.kts']
+permissions:
+  contents: read
+jobs:
+  # Full Android gate already passed at 68949f5b (run 49810874478).
+  # This workflow-only repair reruns the blocked real-data test, not the APK build.
+  real-shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Recover preserved national data for real database reader tests
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national-real"
+          mkdir -p "$w"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49739067693/artifacts" > "$w/artifacts.json"
+          python3 - "$w/artifacts.json" <<'PY'
+          import json,sys
+          a=next(a for a in json.load(open(sys.argv[1]))["artifacts"] if a["id"]==16978375581)
+          assert not a["expired"] and a["size_in_bytes"]==1836374540
+          assert a["digest"]=="sha256:a099c9552897b89e6399e6e0254b75aaa8efff73704de96f3a8ea0c82b697f56"
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16978375581/zip" > "$w/national-research.zip"
+          python3 scripts/national-rd5/prepare_real_reader_fixture.py "$w/national-research.zip" "$w/fixture"
+      - name: Exercise actual SQLite decoder and cross-shard query on JVM
+        run: |
+          set -euo pipefail
+          bash scripts/prepare_drivenav_brouter.sh
+          python3 baseline/DriveHome/scripts/fetch_offline_glyphs.py
+          NATIONAL_REAL_FIXTURE="$RUNNER_TEMP/national-real/fixture" REQUIRE_NATIONAL_REAL_FIXTURE=1 gradle :app:testDebugUnitTest --tests '*NationalPreservedReaderTest' --no-daemon --info
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          files=list(pathlib.Path("app/build/test-results/testDebugUnitTest").glob("*NationalPreservedReaderTest*.xml"))
+          assert len(files)==1
+          r=ET.parse(files[0]).getroot()
+          assert r.attrib["tests"]=="1" and r.attrib["failures"]=="0" and r.attrib["skipped"]=="0"
+          output=r.findtext("system-out") or ""
+          assert "NATIONAL_RUNTIME_REAL_FIXTURE_PASS" in output
+          print(output)
+          PY

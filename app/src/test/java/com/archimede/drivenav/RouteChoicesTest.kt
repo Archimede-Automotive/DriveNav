@@ -17,5 +17,16 @@ class RouteChoicesTest{
   assertFalse(RouteChoices.sameItinerary(a,detour))
   assertFalse(RouteChoices.sameItinerary(a,b.copy(preview=b.preview.copy(points=b.preview.points.reversed()))))
  }
+ @Test fun retainsDistinctAlternativesWhenFastestAndShortestCoincide(){
+  val best=route(1000,60,.1);val b=route(1100,65,.11);val c=route(1300,70,.12);val d=route(1500,80,.13)
+  val result=RouteChoices.select(listOf(d,b,b.copy(origin="distance"),c,best))
+  assertEquals(listOf("Ottimale","Alternativa","Alternativa"),result.map{it.label})
+  assertEquals(listOf(best,b,c),result.map{it.route})
+ }
+ @Test fun alternativeCanReplaceEarlierWinner(){
+  val initial=route(2000,90,.1);val shortest=route(1000,100,.11);val discovered=route(1500,60,.12)
+  val result=RouteChoices.select(listOf(initial,shortest,discovered))
+  assertEquals(listOf(discovered,shortest,initial),result.map{it.route})
+ }
  @Test fun noUnknownZero(){assertEquals("Pedaggi non verificati",RouteChoices.tollLabel(route(1000,60,.1,false,false)))}
 }

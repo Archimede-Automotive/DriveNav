@@ -1,0 +1,49 @@
+name: Guidance and terminal arrival regression
+on:
+  push:
+    branches: [fix/guidance-arrival-20261217]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: bash scripts/prepare_drivenav_brouter.sh
+      - name: Replay affected policies and tracking regressions
+        run: |
+          set -euo pipefail
+          gradle :app:testDebugUnitTest --no-daemon --stacktrace \
+            --tests btools.router.DriveNavHintsTest \
+            --tests com.archimede.drivenav.RouteContinuityPolicyTest \
+            --tests com.archimede.drivenav.ManeuverPolicyTest \
+            --tests com.archimede.drivenav.SmoothGuidanceTest \
+            --tests com.archimede.drivenav.ArrivalPolicyTest
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          names={"DriveNavHintsTest","RouteContinuityPolicyTest","ManeuverPolicyTest","SmoothGuidanceTest","ArrivalPolicyTest"}
+          n=0
+          for p in pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"):
+              t=ET.parse(p).getroot()
+              name=t.attrib["name"].split(".")[-1]
+              if name not in names:continue
+              assert int(t.attrib.get("failures",0))==int(t.attrib.get("errors",0))==int(t.attrib.get("skipped",0))==0
+              count=int(t.attrib["tests"]);assert count>0
+              n+=count;names.remove(name)
+              print("GUIDANCE_TEST_SUITE",name,count)
+          assert not names,names
+          print("GUIDANCE_ARRIVAL_REGRESSION_PASS",n)
+          PY

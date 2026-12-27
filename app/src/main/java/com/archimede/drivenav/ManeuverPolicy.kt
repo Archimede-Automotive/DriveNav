@@ -17,7 +17,9 @@ internal data class ManeuverAhead(val hint:RouteManeuver,val metres:Int,val exte
 internal object ManeuverPolicy {
  fun next(hints:List<RouteManeuver>,cumulative:DoubleArray,along:Double):ManeuverAhead?{
   if(!along.isFinite()||cumulative.size<2)return null
-  val valid=hints.filter{it.index in 0 until cumulative.lastIndex && it.endIndex in it.index..cumulative.lastIndex && (it.kind!=ManeuverKind.ROUNDABOUT||it.exit in 0..30)}.sortedBy{it.index}
+  // Straight-through hints are not maneuvers: skip them for both UI and voice,
+  // including the compound "then" instruction and adaptive zoom.
+  val valid=hints.filter{it.kind!=ManeuverKind.STRAIGHT && it.index in 0 until cumulative.lastIndex && it.endIndex in it.index..cumulative.lastIndex && (it.kind!=ManeuverKind.ROUNDABOUT||it.exit in 0..30)}.sortedBy{it.index}
   val i=valid.indexOfFirst{cumulative[it.endIndex]+8>=along}
   if(i<0)return null
   val h=valid[i]

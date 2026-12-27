@@ -1,0 +1,52 @@
+name: Lucca single-road topology evidence (not release gate)
+on:
+  push:
+    branches: [audit/lucca-endpoint-20261217]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile only new diagnostic
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/target"
+          mkdir -p "$w/classes"
+          python -m py_compile scripts/national-rd5/target_topology.py
+          bash scripts/prepare_drivenav_brouter.sh
+          python scripts/national-rd5/profiles.py "$w/profiles"
+          javac --release 11 -cp app/libs/brouter-core-pinned.jar -d "$w/classes" scripts/national-rd5/ElevationRouteAudit.java scripts/national-rd5/TargetTopologyAudit.java
+      - name: Recover flat graph only and inspect exact road connectivity
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/target"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16978375581/zip" > "$w/old.zip"
+          python scripts/national-rd5/target_topology.py "$w/old.zip" "$w" | tee "$w/topology.log"
+          java -Xmx1g -cp "$w/classes:app/libs/brouter-core-pinned.jar" btools.router.TargetTopologyAudit "$w/old" "$w/profiles" "$w/target-cases.tsv" | tee "$w/routes.log"
+          echo "Evidence collection only; prior failed 8/12 gate remains RED"
+      - name: Preserve diagnostic logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lucca-road-topology-evidence
+          path: |
+            ${{ runner.temp }}/target/topology.log
+            ${{ runner.temp }}/target/routes.log
+            ${{ runner.temp }}/target/target-cases.tsv
+          if-no-files-found: warn
+          retention-days: 7

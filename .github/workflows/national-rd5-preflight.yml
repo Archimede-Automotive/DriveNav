@@ -1,0 +1,36 @@
+name: National cartography preflight
+on:
+  push:
+    branches: [data/national-rd5-20261216]
+    paths: ['scripts/national-rd5/**','.github/workflows/national-rd5-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test national source contract and inspect builder syntax
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/national-rd5 -p 'test_*.py' -v
+          bash -n scripts/national-rd5/build_rd5.sh
+      - name: Verify dated national source metadata and runner resources
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/national-preflight"
+          mkdir -p "$w"
+          url=https://download.geofabrik.de/europe/italy/italy-261213.osm.pbf
+          curl --head --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-time 45 "$url" > "$w/headers"
+          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-time 45 --max-filesize 4096 "$url.md5" -o "$w/source.md5"
+          python3 scripts/national-rd5/source_contract.py probe "$w/headers" "$w/source.md5" "$w/preflight.json"
+          python3 - "$w/preflight.json" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1]))
+          print("RESOURCE_GATE", "ELIGIBLE_FOR_REVIEW" if p["resource_preflight"]["eligible"] else "BLOCKED_INSUFFICIENT_RESOURCES")
+          print("SOURCE_GATE UNSEALED — no PBF bytes or SHA256 verified yet")
+          print("No national generation, data distribution or APK publication in this run")
+          PY

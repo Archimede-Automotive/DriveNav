@@ -1,0 +1,84 @@
+name: Build verified local speed-limit archive
+on:
+  push:
+    branches: [feature/standalone-offline-20261214]
+    paths: ['scripts/localroad/**','tools/road-policy/**','.github/workflows/build-standalone-limits.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: drivenav-limits-nord-est-20261213
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/feature/standalone-offline-20261214'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: gradle -p tools/road-policy --no-daemon pilotJar
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install osmium==4.3.2
+      - name: Test archive builder and real Kotlin limit policy
+        run: |
+          PILOT_JAR="$PWD/tools/road-policy/build/pilot/drivenav-policy.jar" python -m unittest discover -s scripts/localroad -p 'test_*.py' -v
+      - name: Retrieve exact verified source
+        run: |
+          set -euo pipefail
+          url=https://download.geofabrik.de/europe/italy/nord-est/nord-est-261213.osm.pbf
+          status=$(curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --max-time 2700 --max-filesize 1000000000 --output source.osm.pbf --write-out '%{http_code}' "$url")
+          [[ "$status" == 200 ]]
+          test "$(wc -c < source.osm.pbf)" -eq 628690879
+          echo "ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37  source.osm.pbf" | sha256sum -c -
+      - name: Generate indexed speed-limit data
+        run: |
+          python scripts/localroad/build_pilot_v2.py source.osm.pbf tools/road-policy/build/pilot/drivenav-policy.jar limits-out
+      - name: Verify compressed and expanded bytes
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, gzip, hashlib, pathlib
+          root=pathlib.Path("limits-out")
+          m=json.loads((root/"manifest.json").read_text())
+          p=root/"DriveRoad-nord-est-v2-pilot.sqlite.gz"
+          assert m["source_sha256"]=="ae9e9a4739f9089d4499d49e14351409cf8be234b9661c42c2fe5b0e39e70c37"
+          assert p.stat().st_size==m["gzip_bytes"]
+          def measure(f,maximum):
+              d=hashlib.sha256(); n=0
+              for b in iter(lambda:f.read(1024*1024),b""):
+                  n+=len(b); assert n<=maximum
+                  d.update(b)
+              return n,d.hexdigest()
+          with p.open("rb") as f: assert measure(f,m["gzip_bytes"])==(m["gzip_bytes"],m["gzip_sha256"])
+          with gzip.open(p,"rb") as f: assert measure(f,m["sqlite_bytes"])==(m["sqlite_bytes"],m["sqlite_sha256"])
+          print(json.dumps(m,sort_keys=True))
+          PY
+          printf '%s\n' 'OpenStreetMap contributors — ODbL 1.0' 'https://www.openstreetmap.org/copyright' 'Source: https://download.geofabrik.de/europe/italy/nord-est/nord-est-261213.osm.pbf' 'Cartographic limits; signage and applicable law prevail. Conditional or ambiguous limits may be unavailable.' > limits-out/ATTRIBUTION.txt
+      - name: Preserve data-only release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=data-limits-it-nord-est-20261213
+          cd limits-out
+          sha256sum DriveRoad-nord-est-v2-pilot.sqlite.gz manifest.json pilot-report.json ATTRIBUTION.txt > SHA256SUMS.txt
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" DriveRoad-nord-est-v2-pilot.sqlite.gz manifest.json pilot-report.json ATTRIBUTION.txt SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "DriveNav data — local limits Nord-Est 2026-12-13" --notes "Verified candidate data only, pending Android physical validation. ODbL 1.0. No APK."
+          fi
+          mkdir published
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir published
+          (cd published && sha256sum -c SHA256SUMS.txt)
+          for f in DriveRoad-nord-est-v2-pilot.sqlite.gz manifest.json pilot-report.json ATTRIBUTION.txt SHA256SUMS.txt; do cmp "$f" "published/$f"; done

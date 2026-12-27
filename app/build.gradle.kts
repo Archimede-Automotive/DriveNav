@@ -6,8 +6,8 @@ android {
   applicationId = "com.archimede.drivenav"
   minSdk = 26
   targetSdk = 35
-  versionCode = 30
-  versionName = "0.3.22"
+  versionCode = 39
+  versionName = "0.3.31"
  }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
@@ -24,4 +24,5 @@ dependencies {
  implementation("org.maplibre.gl:android-sdk:11.11.0")
  implementation(files("libs/brouter-core-pinned.jar"))
  testImplementation("junit:junit:4.13.2")
+ testImplementation("org.xerial:sqlite-jdbc:3.46.1.0")
 }

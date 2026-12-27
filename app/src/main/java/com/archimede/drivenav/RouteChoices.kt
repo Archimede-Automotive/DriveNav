@@ -1,7 +1,7 @@
 package com.archimede.drivenav
 import kotlin.math.*
 internal data class RoutePrefs(val toll:Boolean=false,val motorway:Boolean=false,val ferry:Boolean=false,val unpaved:Boolean=false)
-internal data class RouteCandidate(val preview:RoutePreview,val paid:Boolean,val tagsComplete:Boolean,val origin:String,val reference:RawRouteReference?=null)
+internal data class RouteCandidate(val preview:RoutePreview,val paid:Boolean,val tagsComplete:Boolean,val origin:String,val reference:RawRouteReference?=null,val generation:String?=null)
 internal data class RouteChoice(val label:String,val route:RouteCandidate)
 internal object RouteChoices {
  fun select(candidates:List<RouteCandidate>,partial:Boolean=false):List<RouteChoice>{
@@ -16,12 +16,20 @@ internal object RouteChoices {
    val free=valid.filter{!it.paid&&it.tagsComplete}.minWithOrNull(compareBy<RouteCandidate>{it.preview.seconds}.thenBy{it.preview.metres})
    if(free!=null && out.none{same(it.route,free)})out.add(RouteChoice("Senza pedaggi segnalati",free))
   }
+  // Fill up to three distinct useful routes, including alternatives when the time
+  // and distance winners coincide. Do not offer a slower, longer paid detour
+  // when both winners are free. The fastest/shortest among all results stay first.
+  for(candidate in valid.sortedWith(compareBy<RouteCandidate>{it.preview.seconds}.thenBy{it.preview.metres})){
+   if(out.size>=3)break
+   if(candidate.paid&&out.none{it.route.paid})continue
+   if(out.none{same(it.route,candidate)})out.add(RouteChoice("Alternativa",candidate))
+  }
   return out
  }
  /** Conservative dedup: remove only differences in vertex sampling of essentially
   * the same directed geometry. Do not merge parallel roads or conflicting toll evidence. */
  fun sameItinerary(a:RouteCandidate,b:RouteCandidate):Boolean{
-  if(a.paid!=b.paid||a.tagsComplete!=b.tagsComplete)return false
+  if(a.generation!=b.generation||a.paid!=b.paid||a.tagsComplete!=b.tagsComplete)return false
   val x=a.preview;val y=b.preview
   if(x.points==y.points)return true
   if(abs(x.metres.toLong()-y.metres.toLong())>max(2L,min(x.metres,y.metres).toLong()/1000L))return false

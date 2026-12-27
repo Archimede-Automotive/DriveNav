@@ -51,7 +51,7 @@ internal fun routeColor(index:Int):String=when(index){0->"#4B9DFF";1->"#F06470";
       Column(Modifier.weight(1f)){
        Text(item.label,style=MaterialTheme.typography.labelLarge)
        Text(duration(p.seconds)+" · "+distance(p.metres),style=MaterialTheme.typography.titleMedium)
-       if(!partial&&!calculating&&item.label=="Ottimale")Text("Il più breve e il più veloce",style=MaterialTheme.typography.bodySmall)
+       if(!partial&&!calculating&&item.label=="Ottimale")Text("Il più breve e il più veloce tra i risultati",style=MaterialTheme.typography.bodySmall)
        Text("Arrivo "+now.plusSeconds(p.seconds.toLong()).format(clock)+
         if(now.plusSeconds(p.seconds.toLong()).toLocalDate()!=now.toLocalDate())" ("+now.plusSeconds(p.seconds.toLong()).format(DateTimeFormatter.ofPattern("dd/MM"))+")" else "",
         style=MaterialTheme.typography.bodySmall)
@@ -72,7 +72,7 @@ internal fun routeColor(index:Int):String=when(index){0->"#4B9DFF";1->"#F06470";
    }
    if(calculating){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Ricerca alternative… Puoi già partire.",style=MaterialTheme.typography.bodySmall)}
    else if(partial)Text("Confronto parziale",style=MaterialTheme.typography.bodySmall)
-   Text("Stime offline · senza traffico live",style=MaterialTheme.typography.bodySmall)
+   Text("Confronto dei percorsi trovati · stime offline, senza traffico live",style=MaterialTheme.typography.bodySmall)
   }
   val selected=choices.getOrNull(chosen)
   if(selected!=null)Button(onClick=onStart,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)){Text("Parti · "+duration(selected.route.preview.seconds))}

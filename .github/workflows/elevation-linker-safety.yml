@@ -1,0 +1,91 @@
+name: Linker safety and endpoint regression preflight
+on:
+  push:
+    branches: [fix/elevation-linker-safety-20261217]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile pinned patched map creator and exercise two tiny tiles
+        run: |
+          set -euo pipefail
+          bash -n scripts/national-rd5/build_elevation_rd5.sh
+          bash scripts/prepare_drivenav_brouter.sh
+          w="$RUNNER_TEMP/linker"
+          mkdir -p "$w"/{classes,nodes,ways,nodes55,ways55,unodes55,segments,hgt}
+          git init -q "$w/upstream"
+          git -C "$w/upstream" fetch --no-tags --depth=1 https://github.com/abrensch/brouter.git 4d2639af77ea5ed9c30d3e400764eb6f9e8522da
+          git -C "$w/upstream" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$w/upstream" rev-parse HEAD)" = 4d2639af77ea5ed9c30d3e400764eb6f9e8522da
+          python3 scripts/national-rd5/patch_elevation.py "$w/upstream"
+          cat > "$w/pom.xml" <<'POM'
+          <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>local.audit</groupId><artifactId>tiny</artifactId><version>1</version><dependencies><dependency><groupId>org.openstreetmap.osmosis</groupId><artifactId>osmosis-osm-binary</artifactId><version>0.48.3</version></dependency></dependencies></project>
+          POM
+          mvn -B -q -f "$w/pom.xml" org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory="$w/deps"
+          find "$w/upstream/brouter-map-creator/src/main/java" -name '*.java' -print > "$w/sources"
+          javac --release 11 -cp "app/libs/brouter-core-pinned.jar:$w/deps/*" -d "$w/classes" @"$w/sources"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends osmium-tool
+          python3 - "$w" <<'PY'
+          import pathlib,sys,struct
+          w=pathlib.Path(sys.argv[1])
+          nodes=[];ways=[]
+          for group,lat in enumerate((44.1,45.1)):
+              ids=[]
+              for i in range(32):
+                  n=group*100+i+1;ids.append(n)
+                  nodes.append(f'<node id="{n}" version="1" lat="{lat+i*0.0001:.7f}" lon="10.1"/>')
+              ways.append(f'<way id="{1000+group}" version="1">'+''.join(f'<nd ref="{n}"/>' for n in ids)+'<tag k="highway" v="residential"/></way>')
+              (w/"hgt"/f"N{int(lat)}E010.hgt").write_bytes(struct.pack(">h",100)*(1201*1201))
+          (w/"tiny.osm").write_text('<osm version="0.6" generator="test">'+''.join(nodes+ways)+'</osm>')
+          PY
+          osmium cat "$w/tiny.osm" -o "$w/tiny.pbf"
+          cp="$w/classes:app/libs/brouter-core-pinned.jar:$w/deps/*"
+          p="$w/upstream/misc/profiles2"
+          java -Xmx1g -Ddeletetmpfiles=true -DavoidMapPolling=true -cp "$cp" btools.mapcreator.OsmFastCutter "$p/lookups.dat" "$w/nodes" "$w/ways" "$w/nodes55" "$w/ways55" "$w/border.dat" "$w/rel.dat" "$w/res.dat" "$p/all.brf" "$p/trekking.brf" "$p/softaccess.brf" "$w/tiny.pbf"
+          java -Xmx1g -Ddeletetmpfiles=true -cp "$cp" btools.mapcreator.PosUnifier "$w/nodes55" "$w/unodes55" "$w/border.dat" "$w/bordernodes.dat" "$w/hgt"
+          link() { java -Xmx1g -Ddeletetmpfiles=false -cp "$cp" btools.mapcreator.WayLinker "$w/unodes55" "$w/ways55" "$w/bordernodes.dat" "$w/res.dat" "$p/lookups.dat" "$p/all.brf" "$w/segments" rd5; }
+          link > "$w/link.log" 2>&1 || { cat "$w/link.log"; exit 1; }
+          cat "$w/link.log"
+          python3 - "$w" <<'PY'
+          import pathlib,sys
+          w=pathlib.Path(sys.argv[1]);expected={"E10_N40","E10_N45"}
+          assert {f.stem for f in (w/"ways55").glob("*.wt5")}==expected
+          assert {f.stem for f in (w/"segments").glob("*.rd5")}==expected
+          log=(w/"link.log").read_text()
+          for tile in expected:assert log.count("ways55/"+tile+".wt5")==1
+          print("SERIAL_LINKER_TWO_TILES_PASS")
+          PY
+          rm "$w/unodes55/E10_N45.u5d"
+          if link > "$w/missing.log" 2>&1; then echo 'Missing node file incorrectly accepted'; exit 1; fi
+          grep -F 'FileNotFoundException' "$w/missing.log"
+          echo SERIAL_LINKER_MISSING_NODE_REJECTED
+  endpoint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: bash scripts/prepare_drivenav_brouter.sh
+      - run: gradle :app:testDebugUnitTest --tests com.archimede.drivenav.RouteEndpointPolicyTest --no-daemon --stacktrace

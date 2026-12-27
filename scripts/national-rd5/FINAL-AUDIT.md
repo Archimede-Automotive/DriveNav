@@ -1,0 +1,7 @@
+# Consolidated final evidence
+Existing national archive: immutable research only. No rebuilding, no APK, no activation.
+- Count all road DB edge endpoint tiles, explicitly including missing legacy E15_N45. File presence is not topology or full foreign coverage.
+- Test actual route engine between connected Via Stoffi segments, longer local route, access=destination endpoint trips and through trips only where ordinary public adjacent roads are available. No production exception. Record uncertainty, exact tags, route durations (JVM, not Android reroute), snap error and geometry. Existing BRouter OsmPath destination state uses classifier bit64, so the objective patch alone is not proof of an access regression.
+- Cross RD5 seam sample on actual unrestricted geometry. This is not a border crossing or altitude test.
+- Morbidina: Carpicittà April 2019 p.25 (https://amministrazionetrasparente.comune.carpi.mo.it/files/carpidiem/carpicitta/2019_CarpiCitta_aprile.pdf) confirms historical westbound rule. July 2026 works bulletin (https://www.comune.carpi.mo.it/novita/notizie/riasfaltature-nelle-vie-morbidina-vasco-da-gama-ramazzini/) describes temporary works, does not verify current permanent rule. No revocation/current ordinance found; retain safety blocker and do not infer direction or alter production data.
+- Real device GPS replay, elevation and cross-border coverage, authorized catalog, installation/activation and release remain separate blockers. No claims of universal safety.

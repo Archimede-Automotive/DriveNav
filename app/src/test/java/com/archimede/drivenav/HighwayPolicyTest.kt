@@ -57,12 +57,12 @@ class HighwayPolicyTest{
  @Test fun outOfOrderEvidenceCannotTriggerOrRepeatWarning(){
   val w=SpeedWarning();val l=RoadLimit(110,false)
   assertFalse(w.observe(l,117,1_000_000_000))
-  assertFalse(w.observe(l,117,3_000_000_000))
+  assertFalse(w.observe(l,117,1_500_000_000))
+  assertFalse(w.observe(l,117,1_200_000_000))
   assertFalse(w.observe(l,117,2_000_000_000))
+  assertTrue(w.observe(l,117,3_000_000_000))
+  assertFalse(w.observe(l,117,2_500_000_000))
   assertFalse(w.observe(l,117,4_000_000_000))
-  assertTrue(w.observe(l,117,7_000_000_000))
-  assertFalse(w.observe(l,117,6_000_000_000))
-  assertFalse(w.observe(l,117,8_000_000_000))
  }
  @Test fun failedVoiceSubmissionCanRetryOnFreshSample(){
   val w=SpeedWarning();val l=RoadLimit(110,false)
@@ -73,12 +73,23 @@ class HighwayPolicyTest{
   assertTrue(w.observe(l,117,5_000_000_000))
   assertFalse(w.observe(l,117,6_000_000_000))
  }
+ @Test fun exactLimitSmallExcessTriggersAfterIndependentFixes(){
+  val w=SpeedWarning();val l=RoadLimit(50,false)
+  assertEquals(SpeedAdvisory.MAP_LIMIT,SpeedAdvisoryPolicy.classify(l,52,false))
+  assertFalse(w.observe(l,52,1_000_000_000))
+  assertFalse(w.observe(l,52,1_000_000_000))
+  assertTrue(w.observe(l,52,2_000_000_000))
+  assertFalse(w.observe(l,52,3_000_000_000))
+  assertFalse(w.observe(l,50,4_000_000_000))
+  assertFalse(w.observe(l,51,5_000_000_000))
+  assertTrue(w.observe(l,51,6_000_000_000))
+ }
  @Test fun warningDoesNotRepeatOrUseApproximateLimit(){
   val w=SpeedWarning();val l=RoadLimit(110,false)
   assertFalse(w.observe(l,117,1_000_000_000))
-  assertFalse(w.observe(l,117,2_000_000_000))
-  assertTrue(w.observe(l,117,4_000_000_000))
-  assertFalse(w.observe(l,117,5_000_000_000))
+  assertFalse(w.observe(l,117,1_500_000_000))
+  assertTrue(w.observe(l,117,2_000_000_000))
+  assertFalse(w.observe(l,117,3_000_000_000))
   assertFalse(w.observe(RoadLimit(90,true),117,6_000_000_000))
  }
 }

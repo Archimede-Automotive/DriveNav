@@ -1,0 +1,80 @@
+name: Endpoint feedback and sealed terrain backup
+on:
+  push:
+    branches: [fix/endpoint-feedback-20261217]
+permissions:
+  contents: read
+jobs:
+  endpoint-feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: bash scripts/prepare_drivenav_brouter.sh
+      - run: gradle :app:testDebugUnitTest --tests com.archimede.drivenav.RouteEndpointPolicyTest --no-daemon --stacktrace
+  preserve-research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify and preserve the exact successful research archive in a draft only
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/terrain-backup"
+          mkdir -p "$w"
+          cd "$w"
+          sha=bc54f147ff0657a19d4595f4ee61e86a4046d8fde44a8f39a8dd3c6c0b49144c
+          tag=data-research-terrain-20261217
+          gh api "repos/$GH_REPO/actions/runs/50102784692" --jq '.conclusion' | grep -Fx success
+          gh api "repos/$GH_REPO/actions/artifacts/17146352178/zip" > national-terrain-research.zip
+          test "$(stat -c %s national-terrain-research.zip)" = 234650483
+          printf '%s  %s\n' "$sha" national-terrain-research.zip > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import zipfile,json,hashlib
+          with zipfile.ZipFile("national-terrain-research.zip") as z:
+              m=json.loads(z.read("rd5/research-manifest.json"))
+              assert m["status"]=="RESEARCH_ONLY_NOT_INSTALLABLE" and not m["publication_allowed"]
+              assert m["source"]["sha256"]=="78943814900fec53086df1ecb7cbea5561572485b09a383ad6987436765dd4af"
+              assert len(m["tiles"])==14
+              assert hashlib.sha256(z.read("dem.json")).hexdigest()==m["elevation_manifest_sha256"]
+              for t in m["tiles"]:
+                  b=z.read("rd5/segments/"+t["file"])
+                  assert len(b)==t["bytes"] and hashlib.sha256(b).hexdigest()==t["sha256"]
+              assert not any(n.lower().endswith(".apk") for n in z.namelist())
+              assert b"reachable=12/12 distant_rejected=6/6 border=2/10 RELEASE_GATE=BLOCKED" in z.read("routes.log")
+              open("research-manifest.json","w").write(json.dumps(m,indent=2,sort_keys=True)+"\n")
+          PY
+          # Never replace or modify a pre-existing release, even a draft.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' > tags.txt
+          if grep -Fx "$tag" tags.txt; then echo "Research draft already exists; review instead of overwriting"; exit 1; fi
+          printf '%s\n' 'RESEARCH ONLY — NOT INSTALLABLE. No public release or catalogue activation.' 'Run 50102784692, original artifact 17146352178; source and hashes retained in archive.' 'Attribution: OpenStreetMap contributors (ODbL), Geofabrik; BRouter MIT; Mapzen/Tilezen terrain, EU-DEM Copernicus, Austria DGM, USGS, NOAA. Source terms must be reviewed before any public redistribution.' 'Border 2/10; Morbidina disputed; road tests pending. No APK.' > notes.txt
+          gh release create "$tag" national-terrain-research.zip SHA256SUMS.txt research-manifest.json --draft --prerelease --target bc3ee92bce49b2686e181266badf520742bba2c1 --title "National terrain research — DO NOT PUBLISH" --notes-file notes.txt
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\")" > release.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open("release.json"))
+          assert r["draft"] and r["prerelease"] and not r["published_at"]
+          a={a["name"]:a for a in r["assets"]}
+          assert a["national-terrain-research.zip"]["size"]==234650483
+          assert a["national-terrain-research.zip"]["digest"]=="sha256:bc54f147ff0657a19d4595f4ee61e86a4046d8fde44a8f39a8dd3c6c0b49144c"
+          assert not any(n.lower().endswith(".apk") for n in a)
+          print("RESEARCH_DRAFT_BACKUP_VERIFIED",r["id"])
+          PY
