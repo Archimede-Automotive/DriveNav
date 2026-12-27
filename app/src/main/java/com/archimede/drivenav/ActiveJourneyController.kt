@@ -144,7 +144,7 @@ internal class ActiveJourneyController(
   if(request.voiceEnabled&&state.routeError.value==null)voice.speak("Ricalcolo del percorso.",request.volume,true)
   val requireFree=!previous.paid&&previous.tagsComplete
   val prefs=if(requireFree)request.prefs.copy(toll=true)else request.prefs
-  val heading=FastReroutePolicy.heading(from).takeIf{rerouteFailures==0}
+  val heading=FastReroutePolicy.heading(from)
   val detectionMs=if(deviation.first>0)((startNanos-deviation.first)/1_000_000L).coerceAtLeast(0L)else 0L
   val gpsAgeMs=(startNanos-from.elapsedNanos)/1_000_000L
   val generation=++state.routeGeneration.intValue

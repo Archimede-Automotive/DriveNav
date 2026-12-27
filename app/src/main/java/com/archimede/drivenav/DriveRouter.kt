@@ -98,7 +98,7 @@ internal class DriveRouter(private val context:Context,private val store:Library
       driveNavContinuation=java.util.function.BiPredicate { track,hint ->
        cont.isActive&&(DriveNavHints.rawOrdinaryContinuation(hint)||DriveNavHints.noDrivableChoice(hint)||roadContinuity?.proven(track,hint)==true)
       }
-      if(single&&forceHeading&&heading!=null&&heading in 0..359){startDirection=heading;forceUseStartDirection=true}
+      if(single&&forceHeading&&heading!=null&&heading in 0..359){startDirection=heading;forceUseStartDirection=true;driveNavWrongWayPenalty=FastReroutePolicy.WRONG_WAY_PENALTY}
       if(raw!=null)driveNavRawTrack=raw.track
      }
      val points=RoutingParamCollector().readPositions(doubleArrayOf(from.lon,to.lon),doubleArrayOf(from.lat,to.lat))
@@ -137,7 +137,10 @@ internal class DriveRouter(private val context:Context,private val store:Library
      (it.prefs==prefs||(requireFree&&prefs.toll&&it.prefs==prefs.copy(toll=false)))}
     if(reusable!=null){
      run(shortOnly,reusable.prefs,raw=reusable)
-     if(candidates.isEmpty()&&cont.isActive){fallback=true;run(shortOnly,prefs,forceHeading=false)}
+     if(candidates.isEmpty()&&cont.isActive){
+       fallback=true;run(shortOnly,prefs)
+       if(heading!=null&&candidates.isEmpty()&&cont.isActive&&failure in setOf(RouteFailure.NO_ROUTE,RouteFailure.TIMEOUT))run(shortOnly,prefs,forceHeading=false)
+     }
     }else{
      run(if(single)shortOnly else false,prefs)
      if(single&&heading!=null&&candidates.isEmpty()&&cont.isActive&&failure in setOf(RouteFailure.NO_ROUTE,RouteFailure.TIMEOUT)){

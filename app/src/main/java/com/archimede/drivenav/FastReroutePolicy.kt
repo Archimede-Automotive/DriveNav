@@ -3,6 +3,9 @@ package com.archimede.drivenav
 import kotlin.math.roundToInt
 
 internal object FastReroutePolicy{
+ /** Extra engine cost (40 units = 1 s) for starting against the measured travel direction.
+  * The upstream 40 s limit made a U-turn win over going on along small roads. */
+ const val WRONG_WAY_PENALTY=12_000
  /** Fast path still needs three independent fixes and geometry separation.
   * At urban speeds require stronger accuracy and stay conservative at crossings. */
  fun clearSeparation(kmh:Int?,accuracy:Float,heading:Boolean):Double?{
