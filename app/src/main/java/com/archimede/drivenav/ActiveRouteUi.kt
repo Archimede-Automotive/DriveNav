@@ -1,5 +1,7 @@
 package com.archimede.drivenav
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -145,7 +147,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  }
  Dialog(onDismissRequest={close(false)}){
   Surface(color=c.panel,contentColor=c.text,shape=RoundedCornerShape(28.dp),shadowElevation=12.dp,modifier=Modifier.fillMaxWidth()){
-   Column(Modifier.padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
+   Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
     Box(Modifier.size(96.dp),contentAlignment=Alignment.Center){
      CircularProgressIndicator(progress={remaining.toFloat()/EndCountdown.DURATION.toFloat()},modifier=Modifier.fillMaxSize(),color=Color(0xFFF06470),trackColor=c.line,strokeWidth=4.dp)
      Column(horizontalAlignment=Alignment.CenterHorizontally){

@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -157,7 +158,9 @@ private val categories=listOf(
    dismissButton={TextButton(onClick={shelf.remove(slot);shelfRevision++;slotDialog=null}){Text("Rimuovi")}})
  }
  BoxWithConstraints(modifier){
-  val wide=maxWidth>=560.dp&&maxWidth>maxHeight*1.25f
+  // The window size does not shrink with the keyboard: a portrait display never turns into the side panel.
+  val window=LocalConfiguration.current
+  val wide=SearchPanelLayoutPolicy.wide(maxWidth.value,maxHeight.value,window.screenWidthDp,window.screenHeightDp)
   val compact=maxHeight<280.dp
   val height by animateDpAsState(if(wide)maxHeight else maxHeight*(if(expanded)0.80f else 0.66f),label="searchPanelHeight")
   val panelWidth=if(wide)maxWidth*0.56f else maxWidth
