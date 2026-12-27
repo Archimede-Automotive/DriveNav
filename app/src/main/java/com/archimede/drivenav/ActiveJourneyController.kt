@@ -62,6 +62,7 @@ internal class ActiveJourneyController(
  }
  private suspend fun process(fix:GpsFix?){
   roadFixes.offer(fix,SystemClock.elapsedRealtimeNanos())
+  if(fix!=null)ProblemLog.fix(fix)
   val route=selected()?:return
   val t=trackerFor(route)
   if(fix==null||fix.accuracy>35f){
@@ -141,6 +142,7 @@ internal class ActiveJourneyController(
   val previous=state.routes.value.getOrNull(state.chosen.intValue)?.route?:return
   if(!active||state.routeBusy.value||from.accuracy>25f)return
   lastReroute=SystemClock.elapsedRealtime()
+  ProblemLog.add("reroute-start,failures="+rerouteFailures+",heading="+FastReroutePolicy.heading(from)+",destination="+request.target.lat+","+request.target.lon)
   if(request.voiceEnabled&&state.routeError.value==null)voice.speak("Ricalcolo del percorso.",request.volume,true)
   val requireFree=!previous.paid&&previous.tagsComplete
   val prefs=if(requireFree)request.prefs.copy(toll=true)else request.prefs
@@ -184,6 +186,7 @@ internal class ActiveJourneyController(
       val metrics=RerouteTiming(detectionMs,gpsAgeMs,result.timing,SystemClock.elapsedRealtime()-validationStart,(SystemClock.elapsedRealtimeNanos()-startNanos)/1_000_000L,accepted!=null)
       state.rerouteTiming.value=metrics
       android.util.Log.d("DriveNavReroute",metrics.summary())
+      ProblemLog.add("reroute-result,candidate="+(next!=null)+",accepted="+(accepted!=null)+","+next?.points?.take(20)?.joinToString(";"){it.lat.toString()+" "+it.lon})
       if(choice!=null&&next!=null&&accepted!=null){
        preview=next;tracker=candidateTracker;terminalGeometry=RouteGeometry(next.points);deviation=DeviationEvidence();arrival=ArrivalEvidence();guidance=VoiceGuidance();warning=SpeedWarning();exit=null;exitIndex=null
        state.trackedPreview=next;state.routeProgress.value=accepted;state.progressState.value=ProgressState.ON_ROUTE
@@ -197,6 +200,16 @@ internal class ActiveJourneyController(
         used==null->"GPS non disponibile · riprovo"
         validated==null->"Nuovo percorso non agganciato · riprovo"
         else->"Posizione cambiata durante il ricalcolo · riprovo"
+       }
+       val car=recent?.let{RoutePoint(it.lat,it.lon)}
+       if(choice!=null&&next!=null&&candidateTracker!=null&&RouteAdoptionPolicy.adopt(rerouteFailures,car,next.points.firstOrNull())){
+        preview=next;tracker=candidateTracker;terminalGeometry=RouteGeometry(next.points);deviation=DeviationEvidence();arrival=ArrivalEvidence();guidance=VoiceGuidance();warning=SpeedWarning();exit=null;exitIndex=null
+        state.trackedPreview=next;state.routeProgress.value=null;state.progressState.value=ProgressState.OFF_ROUTE
+        state.routes.value=listOf(choice);state.chosen.intValue=0;state.routePartial.value=result.partial
+        state.routeError.value="Raggiungi il percorso evidenziato"
+        retryDelay=RouteAdoptionPolicy.RETRY_DELAY_MS
+        ProblemLog.add("reroute-adopted-unattached")
+        if(request.voiceEnabled)voice.speak("Raggiungi il percorso evidenziato.",request.volume,true)
        }
        android.util.Log.d("DriveNavReroute","attempt="+rerouteFailures+" candidate="+(next!=null)+" matched="+(validated!=null)+" retryMs="+retryDelay+" accepted="+(accepted!=null))
       }

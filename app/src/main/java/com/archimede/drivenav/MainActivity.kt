@@ -79,7 +79,7 @@ class MainActivity:ComponentActivity(){
 
  override fun onCreate(savedInstanceState:Bundle?){
   super.onCreate(savedInstanceState)
-  val store=LibraryStore(this)
+  val store=LibraryStore(this);restoreProblemLog(this)
   val session=ViewModelProvider(this)[RouteSession::class.java]
   pipActive=isInPictureInPictureMode
   if(savedInstanceState==null)receiveShare(intent)
@@ -165,6 +165,7 @@ class MainActivity:ComponentActivity(){
  var localCameraBusy by remember{mutableStateOf(false)}
  var localCameraProgress by remember{mutableFloatStateOf(0f)}
  var localCameraMessage by remember{mutableStateOf<String?>(null)}
+ var signalsChecked by remember{mutableStateOf(false)}
  LaunchedEffect(localCameraRevision){
   RouteContinuityArchive.prepare(context)
   withContext(Dispatchers.IO){runCatching{NationalRuntime.prepare(context)}}
@@ -174,6 +175,7 @@ class MainActivity:ComponentActivity(){
     runCatching{LocalSignalArchive.count(LocalSignalDownload.directory(context,pack.area))>0}.getOrDefault(false)
    }.map{it.area.id}.toSet()
   }
+  signalsChecked=true
  }
  fun downloadRoadPack(pack:OfflineCatalogPack){
   if(localCameraBusy||routeFollowing||routeBusy||pack !in OfflineAreaCatalog.packs||pack.kind==OfflinePackKind.MAP)return
@@ -235,6 +237,9 @@ class MainActivity:ComponentActivity(){
  val tracker=remember(activePreview){activePreview?.let{RouteProgressTracker(it)}}
  val rawManeuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null&&session.trackedPreview===activePreview)tracker?.maneuver(routeProgress) else null
  var exitInfo by remember(activePreview,rawManeuver?.hint?.index){mutableStateOf<HighwayExit?>(null)}
+ var streetName by remember(activePreview){mutableStateOf<Pair<Int,String>?>(null)}
+ var signalsHintDismissed by rememberSaveable{mutableStateOf(false)}
+ var catalogNorthEast by rememberSaveable{mutableStateOf(false)}
  val maneuver=rawManeuver?.let{it.copy(hint=it.hint.copy(highway=exitInfo))}
  val localRoadReady=remember(localCameraRevision){LocalRoadLimits.hasArchive(context)}
  val freeDriveActive=!nationalUpdating&&freeDriveLimits&&gpsEnabled&&gpsPermission&&!routeFollowing&&screen=="map"&&!searchOpen&&!inPip
@@ -412,7 +417,7 @@ class MainActivity:ComponentActivity(){
            importMessage?.let{Text(it)}
           }
          }
-      OfflineCatalogPanel(localCameraReady,localSignalReady,localCameraBusy,!routeFollowing&&!routeBusy&&!importing&&!verifying,{downloadRoadPack(it)},{deleteRoadPack(it)},localRoadReady,{downloadLocalLimits(it)})
+      OfflineCatalogPanel(localCameraReady,localSignalReady,localCameraBusy,!routeFollowing&&!routeBusy&&!importing&&!verifying,{downloadRoadPack(it)},{deleteRoadPack(it)},localRoadReady,{downloadLocalLimits(it)},catalogNorthEast)
       if(localCameraBusy)LinearProgressIndicator(progress={localCameraProgress},modifier=Modifier.fillMaxWidth())
       localCameraMessage?.let{Text(it)}
 
@@ -426,7 +431,7 @@ class MainActivity:ComponentActivity(){
       ListItem(headlineContent={Text("Zoom automatico")},supportingContent={Text("Si adatta alla velocità di marcia")},trailingContent={Switch(checked=autoZoom,onCheckedChange={autoZoom=it;store.setAutoZoom(it)})})
       ListItem(headlineContent={Text("Pulsanti zoom")},supportingContent={Text("Facoltativi per accessibilità; puoi usare due dita sulla mappa.")},trailingContent={Switch(checked=zoomButtons,onCheckedChange={zoomButtons=it;store.setZoomButtons(it)})})
       ListItem(headlineContent={Text("Prospettiva 3D")},trailingContent={Switch(checked=perspective,onCheckedChange={perspective=it;store.setPerspective(it)})})
-      ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("In primo piano e, soltanto durante un itinerario attivo, in background. Nessuna posizione salvata o trasmessa.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
+      ListItem(headlineContent={Text("GPS durante l’uso")},supportingContent={Text("In primo piano e, soltanto durante un itinerario attivo, in background. Nessuna posizione trasmessa; viene tenuta solo se attivi il registro problemi.")},trailingContent={Switch(checked=gpsEnabled,onCheckedChange={enabled->if(enabled){locate()}else{gpsEnabled=false;store.setGpsEnabled(false);following=false;pendingRoute=false}},modifier=Modifier.semantics{contentDescription="GPS durante l’uso"})})
       Text(gps.diagnostic,style=MaterialTheme.typography.bodyMedium)
       Text("Il tachimetro usa la velocità GPS quando è recente e sufficientemente precisa. I limiti cartografici, se disponibili, sono indicativi; segui il tachimetro del veicolo e la segnaletica.",style=MaterialTheme.typography.bodySmall)
       HorizontalDivider()
@@ -468,6 +473,8 @@ class MainActivity:ComponentActivity(){
          TextButton(onClick={settingsPage="offline"}){Text("Gestisci archivi offline")}
         }
         "advanced"->{
+         ProblemLogSettings()
+         HorizontalDivider()
          Text("Verifica dei dati offline. Nessuna cartella da scegliere.")
       if(connected && selected!=null){
        OutlinedButton(enabled=!verifying&&!importing,onClick={
@@ -514,7 +521,7 @@ class MainActivity:ComponentActivity(){
     }
     else->Column(if(searchOpen)body.imePadding() else body){
      if(inPip){MiniDrivingHeader(routeFollowing,progressState,routeBusy,maneuver,dark)}else if(routeFollowing){
-      DrivingHeader(progressState,dark,routeBusy,maneuver)
+      DrivingHeader(progressState,dark,routeBusy,maneuver,streetName?.takeIf{it.first==maneuver?.hint?.index}?.second)
      }else if(!searchOpen || !connected || selected==null) Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
       Surface(shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.weight(1f).heightIn(min=56.dp).clickable(enabled=connected){searchInitial="";searchSerial++;searchOpen=true}){
        Column(Modifier.padding(horizontal=16.dp,vertical=9.dp)){
@@ -527,9 +534,19 @@ class MainActivity:ComponentActivity(){
      if(connected && selected!=null){
       key(selected,revision){
        Box(Modifier.weight(1f).fillMaxWidth()){
-        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it;JourneyRegistry.controller?.highwayExit(activePreview,rawManeuver?.hint?.index,it)},miniMode=inPip,cameraPoints=cameraPoints,onViewport={viewport=it},speedAdvisory=if(visualSpeedWarning)SpeedAdvisoryPolicy.classify(roadLimit,SpeedAdvisoryPolicy.freshSpeed(gps.fix,android.os.SystemClock.elapsedRealtimeNanos()),approximateSpeedWarning)else SpeedAdvisory.NONE)
+        OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it;JourneyRegistry.controller?.highwayExit(activePreview,rawManeuver?.hint?.index,it)},miniMode=inPip,cameraPoints=cameraPoints,onViewport={viewport=it},onStreetName={streetName=it},speedAdvisory=if(visualSpeedWarning)SpeedAdvisoryPolicy.classify(roadLimit,SpeedAdvisoryPolicy.freshSpeed(gps.fix,android.os.SystemClock.elapsedRealtimeNanos()),approximateSpeedWarning)else SpeedAdvisory.NONE)
         if(!inPip)arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
         if(!inPip&&!routeFollowing&&target==null&&!searchOpen)routeError?.let{message->Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface){Text(message,modifier=Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error)}}
+        if(!inPip&&!routeFollowing&&!searchOpen&&target==null&&!signalsHintDismissed&&signalMapPoints&&signalsChecked&&localSignalReady.isEmpty()&&routeError==null&&arrivalNotice==null)
+         Surface(Modifier.align(Alignment.TopCenter).padding(start=76.dp,end=76.dp,top=10.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
+          Column(Modifier.padding(12.dp)){
+           Text("Per vedere i semafori serve l’archivio (Nord-Est, 0,23 MB).",style=MaterialTheme.typography.bodyMedium)
+           Row{
+            TextButton(onClick={screen="settings";settingsPage="offline";catalogNorthEast=true},modifier=Modifier.heightIn(min=48.dp)){Text("Scarica")}
+            TextButton(onClick={signalsHintDismissed=true},modifier=Modifier.heightIn(min=48.dp)){Text("Non ora")}
+           }
+          }
+         }
         if(!inPip&&routeFollowing && departurePulse>0)DepartureWarning(departurePulse,Modifier.align(Alignment.TopCenter).padding(top=8.dp))
         if(!inPip&&showCredit)Surface(Modifier.align(Alignment.BottomCenter).padding(start=12.dp,end=12.dp,bottom=110.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}

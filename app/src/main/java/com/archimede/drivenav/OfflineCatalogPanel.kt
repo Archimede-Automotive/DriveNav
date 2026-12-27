@@ -7,9 +7,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** Manual catalog selection, independent of GPS. Unpublished packages cannot be downloaded. */
-@Composable internal fun OfflineCatalogPanel(cameraInstalled:Boolean,signalsInstalled:Set<String>,busy:Boolean,allowed:Boolean,onDownload:(OfflineCatalogPack)->Unit,onDelete:(OfflineCatalogPack)->Unit,roadInstalled:Boolean,onRoadDownload:(LocalRoadArchiveSpec)->Unit){
+@Composable internal fun OfflineCatalogPanel(cameraInstalled:Boolean,signalsInstalled:Set<String>,busy:Boolean,allowed:Boolean,onDownload:(OfflineCatalogPack)->Unit,onDelete:(OfflineCatalogPack)->Unit,roadInstalled:Boolean,onRoadDownload:(LocalRoadArchiveSpec)->Unit,startNorthEast:Boolean=false){
  var query by remember{mutableStateOf("")}
- var selected by remember{mutableStateOf(OfflineAreaCatalog.world)}
+ var selected by remember{mutableStateOf(if(startNorthEast)OfflineAreaCatalog.northEast else OfflineAreaCatalog.world)}
  val results=remember(query){OfflineAreaCatalog.search(query).take(8)}
  Text("Catalogo geografico offline",style=MaterialTheme.typography.titleLarge)
  OutlinedTextField(value=query,onValueChange={query=it},label={Text("Cerca regione o Paese")},singleLine=true,modifier=Modifier.fillMaxWidth())

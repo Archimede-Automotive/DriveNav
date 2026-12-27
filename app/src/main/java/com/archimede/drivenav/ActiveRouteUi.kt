@@ -44,7 +44,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  else CockpitColors(Color(0xFFF7FAFE),Color(0xFFCED9E6),Color(0xFF152438),Color(0xFF42556C),Color(0xFF135EA8),Color(0xFF805000))
 
 /** Replaced by a real maneuver card only when the routing engine exposes verified hints. */
-@Composable internal fun DrivingHeader(state:ProgressState,dark:Boolean,rerouting:Boolean=false,maneuver:ManeuverAhead?=null){
+@Composable internal fun DrivingHeader(state:ProgressState,dark:Boolean,rerouting:Boolean=false,maneuver:ManeuverAhead?=null,street:String?=null){
  val c=cockpit(dark)
  Surface(color=c.panel,contentColor=c.text,modifier=Modifier.fillMaxWidth(),shadowElevation=3.dp){
   Column{
@@ -54,6 +54,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
      Column(Modifier.weight(1f)){
       Text(if(maneuver.inside && maneuver.hint.kind==ManeuverKind.ROUNDABOUT)"Rotatoria" else distance(maneuver.metres),fontSize=30.sp,fontWeight=FontWeight.Bold)
       Text(maneuver.instruction,style=MaterialTheme.typography.titleLarge,color=c.accent,fontWeight=FontWeight.SemiBold)
+      if(maneuver.hint.highway?.name==null)street?.let{Text(it,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)}
       maneuver.hint.highway?.name?.let{Text(it,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)}
      }
     }else{
