@@ -75,3 +75,22 @@ Zona 44,75–45,00 N / 10,90–11,25 E: strade escluse 687→187 km, strade a pa
 ## Release
 [v0.3.28](https://github.com/Archimede-Automotive/DriveNav/releases/tag/v0.3.28), APK firmato con il certificato permanente, pubblicato il 23/12/2026 ([run 51280560974](https://github.com/Archimede-Automotive/DriveNav/actions/runs/51280560974), ramo `release/0.3.28-reroute`).
 Si installa sopra la versione firmata esistente: **non disinstallare** (si perderebbero le mappe private).
+
+## Aggiornamento 27/12/2026 (dopo la prova su strada) - non ancora rilasciato
+
+### Stradina agganciata solo dopo il riavvio della navigazione
+- Cause trovate: nei tentativi dopo il primo la direzione di marcia veniva scartata; nel modello auto di BRouter
+  l'inversione alla partenza costava al massimo 40 s, quindi la direzione pesava pochissimo.
+- Modifiche: direzione mantenuta in ogni tentativo e nel ricalcolo completo di riserva; penalità di partenza
+  contromano `FastReroutePolicy.WRONG_WAY_PENALTY=12000` (circa 5 min; non modifica il tempo di arrivo mostrato),
+  in `scripts/patch_brouter_objective.py`.
+- Prova sul motore con mappe reali (150 punti attorno a Mirandola): direzione rispettata 125 volte contro 19.
+  I 25 casi restanti non sono stati analizzati. Il punto esatto dello screenshot non è stato riprodotto.
+
+### Semafori (e altri punti stradali) mai visibili sulla mappa
+- Causa: `OfflineMapPanel` non chiamava mai `onViewport`, quindi nessun punto veniva interrogato.
+- Correzione: la zona visibile viene segnalata ogni 500 ms (zoom >= 13).
+- Serve anche l'archivio: Mappe e dati offline > Nord-Est > Scarica semafori.
+- Verifica visiva su telefono ancora da fare.
+
+CI run 52091440396 (test, lint, build debug): superata.
