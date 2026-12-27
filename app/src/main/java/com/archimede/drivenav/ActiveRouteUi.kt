@@ -120,7 +120,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
    }
    if(!valid&&progress!=null)Text("Ultima stima valida · non aggiornata",color=c.warning,modifier=Modifier.padding(horizontal=14.dp,vertical=4.dp),style=MaterialTheme.typography.labelSmall)
    if(rerouting)LinearProgressIndicator(Modifier.fillMaxWidth())
-   if(error!=null&&!rerouting&&state==ProgressState.OFF_ROUTE){Text(error,modifier=Modifier.padding(horizontal=14.dp),style=MaterialTheme.typography.bodySmall);TextButton(onClick=onRecalculate){Text("Riprova")}}
+   if(error!=null&&!rerouting&&(state==ProgressState.OFF_ROUTE||(state==ProgressState.VERIFYING&&error==RouteAdoptionPolicy.MESSAGE))){Text(error,modifier=Modifier.padding(horizontal=14.dp),style=MaterialTheme.typography.bodySmall);TextButton(onClick=onRecalculate){Text("Riprova")}}
   }
  }
 }

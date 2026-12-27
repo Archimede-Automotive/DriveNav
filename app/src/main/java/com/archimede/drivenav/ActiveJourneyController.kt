@@ -206,7 +206,7 @@ internal class ActiveJourneyController(
         preview=next;tracker=candidateTracker;terminalGeometry=RouteGeometry(next.points);deviation=DeviationEvidence();arrival=ArrivalEvidence();guidance=VoiceGuidance();warning=SpeedWarning();exit=null;exitIndex=null
         state.trackedPreview=next;state.routeProgress.value=null;state.progressState.value=ProgressState.OFF_ROUTE
         state.routes.value=listOf(choice);state.chosen.intValue=0;state.routePartial.value=result.partial
-        state.routeError.value="Raggiungi il percorso evidenziato"
+        state.routeError.value=RouteAdoptionPolicy.MESSAGE
         retryDelay=RouteAdoptionPolicy.RETRY_DELAY_MS
         ProblemLog.add("reroute-adopted-unattached")
         if(request.voiceEnabled)voice.speak("Raggiungi il percorso evidenziato.",request.volume,true)
