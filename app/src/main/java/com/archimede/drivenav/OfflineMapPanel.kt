@@ -176,6 +176,16 @@ import kotlinx.coroutines.launch
   }
   onDispose{obsolete=true}
  }
+ // Road points (signals, cameras) are queried for the visible area. Polling also covers
+ // follow-mode animations, where camera idle events are not a reliable trigger.
+ LaunchedEffect(map,ready,miniMode){
+  val m=map?:return@LaunchedEffect
+  while(ready&&!miniMode){
+   viewportCallback(if(m.cameraPosition.zoom<13.0)null else m.projection.visibleRegion.latLngBounds.let{b->
+    MapViewport(b.getLatSouth(),b.getLonWest(),b.getLatNorth(),b.getLonEast()).takeIf{it.valid()}})
+   delay(500)
+  }
+ }
  LaunchedEffect(style,cameraPoints,miniMode){
   val features=JSONArray()
   if(!miniMode)cameraPoints.forEach{p->
