@@ -128,9 +128,42 @@ public final class DriveNavHints {
     }
     return true;
   }
+  private static int mainRank(String highway) {
+    if("primary".equals(highway))return 3;
+    if("secondary".equals(highway))return 2;
+    if("tertiary".equals(highway))return 1;
+    return 0;
+  }
+  /** Following the main road round a bend is not a turn, even where a minor road
+   * carries on straighter. Requires the same main class in and out and every
+   * other drivable branch strictly minor; equal or higher branches, links,
+   * roundabouts and sharp corners keep the instruction. */
+  static boolean followsMainRoad(VoiceHint h) {
+    if(h==null || h.indexInTrack<=0 || h.roundaboutExit!=0 ||
+        h.oldWay==null || h.goodWay==null || h.oldWay==h.goodWay ||
+        h.oldWay.isRoundabout() || h.goodWay.isRoundabout() ||
+        h.oldWay.isLinktType() || h.goodWay.isLinktType() ||
+        !h.oldWay.isGoodForCars() || !h.goodWay.isGoodForCars() ||
+        h.goodWay.isBadOneway() || h.badWays==null || h.badWays.isEmpty())return false;
+    String in=tag(h.oldWay.wayKeyValues,"highway"),out=tag(h.goodWay.wayKeyValues,"highway");
+    int main=mainRank(out);
+    if(main==0 || !out.equals(in))return false;
+    float selected=h.goodWay.turnangle;
+    if(!Float.isFinite(selected)||Math.abs(selected)>50f||
+        (h.angle!=Float.MAX_VALUE&&(!Float.isFinite(h.angle)||Math.abs(h.angle)>50f)))return false;
+    for(MessageData other:h.badWays) {
+      if(other==null || other.wayKeyValues==null)return false;
+      if(other.isBadOneway())continue;
+      String highway=tag(other.wayKeyValues,"highway");
+      if(highway==null || highway.endsWith("_link") || highway.equals("motorway") ||
+          highway.equals("trunk") || other.isRoundabout() || other.isLinktType() ||
+          mainRank(highway)>=main)return false;
+    }
+    return true;
+  }
   /** Use before BRouter collects angles from neighboring shape segments. */
   public static boolean rawOrdinaryContinuation(VoiceHint h) {
-    return h!=null && h.cmd==0 && ordinaryThroughGeometry(h);
+    return h!=null && h.cmd==0 && (ordinaryThroughGeometry(h) || followsMainRoad(h));
   }
   private static boolean ordinaryTurnCommand(int cmd) {
     return cmd==VoiceHint.TL||cmd==VoiceHint.TR||
@@ -190,7 +223,7 @@ public final class DriveNavHints {
           break;
         default: continue; // direct, off-route, end, or unsupported command
       }
-      if(straightFinalTurn(h))kind="STRAIGHT";
+      if(straightFinalTurn(h) || (ordinaryTurnCommand(h.cmd) && followsMainRoad(h)))kind="STRAIGHT";
       result.add(new Hint(i,end,exit,kind,h.cmd==VoiceHint.RNLB));
     }
     // Tagged roundabout with no explicit exit: do not invent a number.

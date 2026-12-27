@@ -142,4 +142,32 @@ public class DriveNavHintsTest {
   h=signalRawSameClass(2);h.cmd=VoiceHint.TU;h.angle=2;
   assertFalse(DriveNavHints.straightFinalTurn(h));
  }
+ private MessageData classed(String highway,float angle){
+  MessageData m=road(angle,16,10);m.wayKeyValues="highway="+highway;return m;
+ }
+ private VoiceHint mainBend(float angle,String other){
+  VoiceHint h=new VoiceHint();h.indexInTrack=2;h.cmd=VoiceHint.TSLL;h.angle=angle;
+  h.oldWay=classed("secondary",0);h.goodWay=classed("secondary",angle);h.addBadWay(classed(other,8));return h;
+ }
+ private String kind(VoiceHint h){
+  OsmTrack t=new OsmTrack();t.voiceHints=new VoiceHintList();t.voiceHints.list.add(h);
+  for(int i=0;i<5;i++)t.nodes.add(OsmPathElement.create(191000000+i,134000000,(short)0,null));
+  return DriveNavHints.read(t).get(0).kind;
+ }
+ @Test public void mainRoadBendPastMinorRoadIsNotATurn(){
+  assertEquals("STRAIGHT",kind(mainBend(-40,"tertiary")));
+  assertEquals("STRAIGHT",kind(mainBend(45,"residential")));
+  VoiceHint raw=mainBend(-40,"unclassified");raw.cmd=0;raw.angle=Float.MAX_VALUE;
+  assertTrue(DriveNavHints.rawOrdinaryContinuation(raw));
+ }
+ @Test public void equalOrHigherBranchSharpCornerAndRoadChangeKeepTheTurn(){
+  assertEquals("SLIGHT_LEFT",kind(mainBend(-40,"secondary")));
+  assertEquals("SLIGHT_LEFT",kind(mainBend(-40,"primary")));
+  assertEquals("SLIGHT_LEFT",kind(mainBend(-40,"primary_link")));
+  assertEquals("SLIGHT_LEFT",kind(mainBend(-80,"residential")));
+  VoiceHint h=mainBend(-40,"residential");h.oldWay=classed("tertiary",0);
+  assertEquals("SLIGHT_LEFT",kind(h));
+  h=mainBend(-40,"residential");h.oldWay=classed("residential",0);h.goodWay=classed("residential",-40);
+  assertEquals("SLIGHT_LEFT",kind(h));
+ }
 }
