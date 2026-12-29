@@ -573,7 +573,7 @@ class MainActivity:ComponentActivity(){
          Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically){Text("© OpenStreetMap contributors · ODbL",modifier=Modifier.weight(1f,false),style=MaterialTheme.typography.bodyMedium);TextButton(onClick={showCredit=false},modifier=Modifier.size(48.dp)){Text("×")}}
         }
         if(searchOpen&&!routeFollowing&&!inPip)key(searchSerial){
-         PremiumSearchPanel(store,selected,Modifier.fillMaxSize(),gps.fix?.let{RoutePoint(it.lat,it.lon)},searchInitial,{searchOpen=false;searchInitial=""}){item->
+         PremiumSearchPanel(store,selected,Modifier.fillMaxSize(),gps.fix?.let{RoutePoint(it.lat,it.lon)},searchInitial,{searchOpen=false;searchInitial=""},onSelect={item->
           clearRoute();target=item;following=false;camera=null;searchOpen=false;searchInitial="";stopAlong=null
          },alongRoute=stopAlong
         }
