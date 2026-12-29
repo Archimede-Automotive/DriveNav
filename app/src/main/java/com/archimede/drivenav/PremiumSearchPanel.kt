@@ -51,7 +51,7 @@ private val categories=listOf(
 @Composable internal fun PremiumSearchPanel(
  store:LibraryStore,tree:android.net.Uri,modifier:Modifier,origin:RoutePoint?,initial:String,
  onClose:()->Unit,onSelect:(CityResult)->Unit
-){
+,alongRoute:List<RoutePoint>?=null){
  val context=LocalContext.current
  val keyboard=LocalSoftwareKeyboardController.current
  val focus=LocalFocusManager.current
@@ -132,12 +132,12 @@ private val categories=listOf(
       }else{
        val cities=if(mode==SearchFilter.ALL)CityCatalog(context,store,tree).search(term) else emptyList()
        val details=if(indexReady)index.search(term,nearbyOrigin?:normalOrigin,mode) else emptyList()
-       val local=nearbyOrigin?.let{center->details.filter{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))<=50_000.0}.sortedBy{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))}}?:details
+       val local=if(alongRoute!=null&&category!=null&&indexReady)AlongRoute.order(alongRoute,AlongRoute.samples(alongRoute).flatMap{index.search(term,it,SearchFilter.PLACES)})else nearbyOrigin?.let{center->details.filter{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))<=50_000.0}.sortedBy{ArrivalPolicy.distance(center,RoutePoint(it.lat,it.lon))}}?:details
        SearchPolicy.merge(cities,local,term)
       }
      }
      results=found
-     if(found.isEmpty())error=if(category!=null)"Nessun risultato disponibile entro 50 km nei dati offline." else if(indexReady&&ItalianAddressQuery.parse(term)!=null)"Civico o via non trovati nei dati offline. Prova il nome della via e la località, oppure incolla le coordinate." else if(indexReady)"Nessun risultato trovato" else "Nessuna località trovata. Attiva la ricerca avanzata per vie e attività."
+     if(found.isEmpty())error=if(category!=null)if(alongRoute!=null)"Nessun risultato lungo il percorso nei dati offline." else "Nessun risultato disponibile entro 50 km nei dati offline." else if(indexReady&&ItalianAddressQuery.parse(term)!=null)"Civico o via non trovati nei dati offline. Prova il nome della via e la località, oppure incolla le coordinate." else if(indexReady)"Nessun risultato trovato" else "Nessuna località trovata. Attiva la ricerca avanzata per vie e attività."
     }catch(e:CancellationException){throw e}
      catch(_:Exception){error="Catalogo non disponibile. Controlla la libreria nelle impostazioni."}
     finally{busy=false}
@@ -229,8 +229,15 @@ private val categories=listOf(
         SavedTile("Lavoro",work,R.drawable.ic_find_work,Modifier.weight(1f),{if(work==null)assign("work")else pick(work)},{slotDialog="work"})
        }
       }
+      if(alongRoute==null)item{
+       val parked=remember(shelfRevision){shelf.saved("parking")}
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        OutlinedButton(onClick={origin?.let{shelf.save("parking",CityResult("Auto parcheggiata","Posizione salvata",it.lat,it.lon,"COORDINATE"));shelfRevision++;notice="Parcheggio salvato"}},enabled=origin!=null,modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Salva parcheggio")}
+        if(parked!=null)Button(onClick={pick(parked)},modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Vai all’auto")}
+       }
+      }
       item{
-       SectionLabel("NELLE VICINANZE")
+       SectionLabel(if(alongRoute!=null)"LUNGO IL PERCORSO" else "NELLE VICINANZE")
        val enabled=indexReady&&origin!=null
        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
         categories.forEach{quick->
@@ -284,7 +291,7 @@ private val categories=listOf(
         }
        }
       }
-     }else if(q.isNotBlank())item{Text(if(category!=null)"Luoghi nei dati offline · entro 50 km" else "Città Italia · indirizzi e attività Nord Italia",style=MaterialTheme.typography.labelSmall)}
+     }else if(q.isNotBlank())item{Text(if(category!=null)(if(alongRoute!=null)"Lungo il percorso, in ordine di marcia" else "Luoghi nei dati offline · entro 50 km") else "Città Italia · indirizzi e attività Nord Italia",style=MaterialTheme.typography.labelSmall)}
      if(parsed is DestinationInput.Name&&q.contains("https://",ignoreCase=true)&&results.isNotEmpty())item{Text("Verifica il luogo tra i risultati offline: il link non contiene coordinate certe.",style=MaterialTheme.typography.bodySmall)}
      if(!busy&&!preparing&&error!=null)item{Text(error.orEmpty(),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
      items(results){item->

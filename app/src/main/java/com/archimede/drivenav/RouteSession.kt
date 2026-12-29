@@ -21,6 +21,8 @@ internal class RouteState{
  val initialJourneySeconds=mutableIntStateOf(0)
  val rerouteTiming=mutableStateOf<RerouteTiming?>(null)
  val cameraAhead=mutableStateOf<CameraAhead?>(null)
+ /** Destination to resume after an intermediate stop; survives the end of the first leg. */
+ val finalTarget=mutableStateOf<CityResult?>(null)
  val sharedRoadStats=mutableStateOf(com.archimede.roadshared.SharedRoadStats())
  val centralLimit=mutableStateOf<RoadLimit?>(null)
  val routeProgress=mutableStateOf<RouteProgress?>(null)

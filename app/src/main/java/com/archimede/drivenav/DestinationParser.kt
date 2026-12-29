@@ -110,10 +110,18 @@ internal object DestinationParser {
   if(placeReference(raw)?.identity!=expected.identity)return null
   return parseRedirect(raw) as? DestinationInput.Point
  }
+ private val wazeHosts=setOf("waze.com","www.waze.com","ul.waze.com")
+ /** Waze links carry the pin in ll=lat,lon (or to=ll.lat,lon), so no network is needed. */
+ private fun fromWaze(uri:URI):DestinationInput{
+  val q=params(uri)
+  val values=(q["ll"].orEmpty()+q["to"].orEmpty().filter{it.startsWith("ll.")}.map{it.removePrefix("ll.")}).map{it.trim()}.distinct()
+  return values.singleOrNull()?.let{coordinates(it,"Posizione da Waze")}?:DestinationInput.Unsupported
+ }
  private fun fromUrl(raw:String):DestinationInput {
   shortUrl(raw)?.let{return DestinationInput.ShortLink(it)}
   val uri=safeUri(raw)?:return DestinationInput.Unsupported
   val host=uri.host.lowercase(Locale.ROOT);val path=uri.path.orEmpty()
+  if(host in wazeHosts)return fromWaze(uri)
   if(host !in longHosts || !(path=="/maps"||path.startsWith("/maps/")||(host.startsWith("maps.google.")&&path=="/")))return DestinationInput.Unsupported
   if(path.startsWith("/maps/dir"))return DestinationInput.Unsupported
   val params=params(uri)

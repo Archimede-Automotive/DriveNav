@@ -38,12 +38,7 @@ internal class ActiveJourneyController(
  private fun loadCameras(at:RoutePoint){
   if(cameraJob?.isActive==true||cameraCentre?.let{ArrivalPolicy.distance(it,at)<400}==true)return
   cameraJob=scope.launch{
-   val found=withContext(Dispatchers.IO){runCatching{
-    LocalCameraArchive.viewport(LocalCameraDownload.directory(app),at.lat-.012,at.lon-.017,at.lat+.012,at.lon+.017).mapNotNull{row->
-     val kind=when(row.type){"fixed"->CameraCandidateKind.FIXED;"average"->CameraCandidateKind.AVERAGE;"red_light"->CameraCandidateKind.RED_LIGHT;else->null}
-     kind?.let{CameraCandidate(row.id,row.lat,row.lon,it)}
-    }
-   }.getOrDefault(emptyList())}
+   val found=withContext(Dispatchers.IO){camerasAround(app,at)}
    cameraPoints=found;cameraCentre=at
   }
  }

@@ -40,6 +40,13 @@ internal object CameraAlertPolicy {
   }
   return best
  }
+ /** Without a route: only points straight ahead of a moving car. */
+ fun aheadByHeading(at:RoutePoint,bearing:Float,speed:Float?,cameras:List<CameraCandidate>,skip:Set<Long> = emptySet()):CameraAhead?{
+  if(!bearing.isFinite()||speed==null||!speed.isFinite()||speed<3f)return null
+  val reach=radius(speed);val angle=Math.toRadians(bearing.toDouble())
+  val end=RoutePoint(at.lat+reach*cos(angle)/111195.0,at.lon+reach*sin(angle)/(111195.0*cos(Math.toRadians(at.lat))))
+  return ahead(listOf(at,end),0.0,cameras,reach,skip)
+ }
  fun rounded(metres:Int)=((metres+25)/50*50).coerceAtLeast(50)
  fun label(kind:CameraCandidateKind)=when(kind){
   CameraCandidateKind.AVERAGE->"Possibile controllo della velocità media"
