@@ -30,6 +30,32 @@ internal class ActiveJourneyController(
  private var exitIndex:Int?=null
  private var exit:HighwayExit?=null
  private var reminderPending=request.reminder
+ private val alertedCameras=HashSet<Long>()
+ private var cameraPoints=emptyList<CameraCandidate>()
+ private var cameraCentre:RoutePoint?=null
+ private var cameraJob:Job?=null
+ fun soundChanged(){voice.stop()}
+ private fun loadCameras(at:RoutePoint){
+  if(cameraJob?.isActive==true||cameraCentre?.let{ArrivalPolicy.distance(it,at)<400}==true)return
+  cameraJob=scope.launch{
+   val found=withContext(Dispatchers.IO){runCatching{
+    LocalCameraArchive.viewport(LocalCameraDownload.directory(app),at.lat-.012,at.lon-.017,at.lat+.012,at.lon+.017).mapNotNull{row->
+     val kind=when(row.type){"fixed"->CameraCandidateKind.FIXED;"average"->CameraCandidateKind.AVERAGE;"red_light"->CameraCandidateKind.RED_LIGHT;else->null}
+     kind?.let{CameraCandidate(row.id,row.lat,row.lon,it)}
+    }
+   }.getOrDefault(emptyList())}
+   cameraPoints=found;cameraCentre=at
+  }
+ }
+ private fun cameraCheck(route:RoutePreview,along:Double,fix:GpsFix){
+  loadCameras(RoutePoint(fix.lat,fix.lon))
+  val radius=CameraAlertPolicy.radius(fix.speed)
+  // Visual notice in every sound mode, until the point is passed.
+  state.cameraAhead.value=CameraAlertPolicy.ahead(route.points,along,cameraPoints,radius)
+  if(!store.navSound().cameras||reminderPending)return
+  val next=CameraAlertPolicy.ahead(route.points,along,cameraPoints,radius,alertedCameras)?:return
+  if(voice.alert(CameraAlertPolicy.phrase(next),store.speedAlertVolume())){alertedCameras.add(next.id);ProblemLog.add("camera-alert,metres="+next.metres)}
+ }
  private fun selected()=state.routes.value.getOrNull(state.chosen.intValue)?.route?.preview
  fun start(){
   monitor.claim(this,true)
@@ -37,7 +63,7 @@ internal class ActiveJourneyController(
   state.routes.value.getOrNull(state.chosen.intValue)?.route?.let{choice->DriveRouter(app,store).warm(choice.reference?.prefs?:request.prefs,choice.origin=="distance")}
   if(reminderPending)scope.launch{
    try{repeat(20){
-    if(voice.ready){voice.speak("Accendi i fari e allaccia le cinture.",request.volume);return@launch}
+    if(voice.ready){if(store.navSound().guidance)voice.speak("Accendi i fari e allaccia le cinture.",request.volume);return@launch}
     delay(200)
    }}finally{reminderPending=false}
   }
@@ -66,6 +92,7 @@ internal class ActiveJourneyController(
   val route=selected()?:return
   val t=trackerFor(route)
   if(fix==null||fix.accuracy>35f){
+   state.cameraAhead.value=null
    deviation=DeviationEvidence();arrival=ArrivalEvidence();warning=SpeedWarning();state.progressState.value=ProgressState.WAITING
    return
   }
@@ -78,6 +105,7 @@ internal class ActiveJourneyController(
   val (matched,clear)=withContext(Dispatchers.Default){val m=t.match(fix,before);m to (m==null&&t.clearDeviation(fix,before))}
   if(!active||selected()!==route)return
   if(matched==null){
+   state.cameraAhead.value=null
    val endpoint=route.points.lastOrNull()
    val target=RoutePoint(request.target.lat,request.target.lon)
    if(endpoint!=null){
@@ -119,13 +147,14 @@ internal class ActiveJourneyController(
   val raw=t.maneuver(matched)
   val maneuver=raw?.let{it.copy(hint=it.hint.copy(highway=if(exitIndex==it.hint.index)exit else null))}
   val currentGuidance=guidance
-  val prompt=if(request.voiceEnabled&&!reminderPending&&!voice.busy)currentGuidance.candidate(maneuver,fix.speed)else null
+  val prompt=if(request.voiceEnabled&&store.navSound().guidance&&!reminderPending&&!voice.busy)currentGuidance.candidate(maneuver,fix.speed)else null
   fun speakPrompt(){if(prompt!=null&&!voice.busy)voice.speak(prompt.text,request.volume,onCompleted={if(guidance===currentGuidance)currentGuidance.mark(prompt)})}
   // Near maneuvers retain priority; advance prompts yield to mature speed warnings.
   if(prompt?.stage==2)speakPrompt()
   val limit=t.limit(matched)
   val warningSpeed=SpeedAdvisoryPolicy.freshSpeed(fix,SystemClock.elapsedRealtimeNanos())
-  if(store.speedWarning()&&!reminderPending){
+  cameraCheck(route,matched.along,fix)
+  if(store.speedWarning()&&store.navSound().guidance&&!reminderPending){
    val approximate=store.approximateSpeedWarning()
    val volume=store.speedAlertVolume()
    val mode=store.speedAlertMode()
@@ -143,7 +172,7 @@ internal class ActiveJourneyController(
   if(!active||state.routeBusy.value||from.accuracy>25f)return
   lastReroute=SystemClock.elapsedRealtime()
   ProblemLog.add("reroute-start,failures="+rerouteFailures+",heading="+FastReroutePolicy.heading(from)+",destination="+request.target.lat+","+request.target.lon)
-  if(request.voiceEnabled&&state.routeError.value==null)voice.speak("Ricalcolo del percorso.",request.volume,true)
+  if(request.voiceEnabled&&store.navSound().guidance&&state.routeError.value==null)voice.speak("Ricalcolo del percorso.",request.volume,true)
   val requireFree=!previous.paid&&previous.tagsComplete
   val prefs=if(requireFree)request.prefs.copy(toll=true)else request.prefs
   val heading=FastReroutePolicy.heading(from)
@@ -209,7 +238,7 @@ internal class ActiveJourneyController(
         state.routeError.value=RouteAdoptionPolicy.MESSAGE
         retryDelay=RouteAdoptionPolicy.RETRY_DELAY_MS
         ProblemLog.add("reroute-adopted-unattached")
-        if(request.voiceEnabled)voice.speak("Raggiungi il percorso evidenziato.",request.volume,true)
+        if(request.voiceEnabled&&store.navSound().guidance)voice.speak("Raggiungi il percorso evidenziato.",request.volume,true)
        }
        android.util.Log.d("DriveNavReroute","attempt="+rerouteFailures+" candidate="+(next!=null)+" matched="+(validated!=null)+" retryMs="+retryDelay+" accepted="+(accepted!=null))
       }
@@ -226,7 +255,7 @@ internal class ActiveJourneyController(
   val title=if(near)"Sei arrivato!" else "Fine del percorso"
   val text=if(near)"Sei arrivato a destinazione." else "Sei arrivato al termine del percorso, vicino alla destinazione."
   state.arrivalNotice.value=ArrivalNotice(title,request.target.name,SystemClock.elapsedRealtime()+5000L)
-  val spoken=request.voiceEnabled&&voice.speak(text,request.volume,true)
+  val spoken=request.voiceEnabled&&store.navSound().guidance&&voice.speak(text,request.volume,true)
   scope.launch{
    if(spoken)withTimeoutOrNull(8000){while(voice.busy)delay(100)}
    finish()

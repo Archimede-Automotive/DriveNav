@@ -77,10 +77,14 @@ internal class OfflineVoice(context:Context){
   audio.mode!=AudioManager.MODE_IN_CALL&&audio.mode!=AudioManager.MODE_IN_COMMUNICATION&&audio.mode!=AudioManager.MODE_RINGTONE
  fun warn(mode:SpeedAlertMode,approximate:Boolean,volume:Float,onFailed:(()->Unit)?=null):Boolean{
   if(!canWarn(mode,volume))return false
-  val message=SpeedAlertPolicy.phrase(approximate)
+  return play(SpeedAlertPolicy.phrase(approximate),mode.beep,mode.voice,volume,onFailed)
+ }
+ /** Beep first, so the alert is heard even without an installed Italian voice. */
+ fun alert(message:String,volume:Float)=canWarn(SpeedAlertMode.BEEP,volume)&&play(message,true,true,volume,null)
+ private fun play(message:String,beep:Boolean,speech:Boolean,volume:Float,onFailed:(()->Unit)?):Boolean{
   val id=begin(volume,false,null)?:return false
   warningFailure=onFailed
-  if(!mode.beep)return submit(message,volume,id)
+  if(!beep)return submit(message,volume,id)
   val requestedAt=android.os.SystemClock.elapsedRealtime()
   try{
    val player=MediaPlayer.create(app,R.raw.drive_speed_double_beep,attrs,0)?:error("beep unavailable")
@@ -93,7 +97,7 @@ internal class OfflineVoice(context:Context){
      beepPlayer=null;runCatching{player.release()}
      warningFailure=null // Do not repeat a completed beep if optional TTS fails.
      android.util.Log.d("DriveNavAudio","speed beep completed in ${android.os.SystemClock.elapsedRealtime()-requestedAt} ms")
-     if(mode.voice&&ready&&audio.mode==AudioManager.MODE_NORMAL)submit(message,volume,id)else finish(id,true)
+     if(speech&&ready&&audio.mode==AudioManager.MODE_NORMAL)submit(message,volume,id)else finish(id,true)
     }
    }
    player.start()

@@ -137,6 +137,7 @@ class MainActivity:ComponentActivity(){
  val pipSupported=remember{context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)}
  LaunchedEffect(routeFollowing,miniEnabled,pipSupported){configurePip(routeFollowing&&miniEnabled&&pipSupported)}
  var voiceEnabled by remember{mutableStateOf(store.voiceEnabled())}
+ var navSound by remember{mutableStateOf(store.navSound())}
  var voiceVolume by remember{mutableFloatStateOf(store.voiceVolume())}
  var speedAlertMode by remember{mutableStateOf(store.speedAlertMode())}
  var speedAlertVolume by remember{mutableFloatStateOf(store.speedAlertVolume())}
@@ -444,6 +445,7 @@ class MainActivity:ComponentActivity(){
         }
         "voice"->{
       ListItem(headlineContent={Text("Guida vocale offline")},supportingContent={Text(if(voice?.ready==true)"Voce italiana locale disponibile" else "Voce italiana offline non disponibile o in inizializzazione")},trailingContent={Switch(checked=voiceEnabled,onCheckedChange={voiceEnabled=it;store.setVoiceEnabled(it);if(!it)voice?.stop()})})
+      if(voice?.ready!=true)VoiceInstallButton()
       Text("Volume voce · "+(voiceVolume*100).toInt()+"%")
       Slider(value=voiceVolume,onValueChange={voiceVolume=it;store.setVoiceVolume(it);if(it==0f)voice?.stop()})
       OutlinedButton(enabled=voice?.ready==true&&voiceEnabled&&voiceVolume>0f,onClick={voice?.speak("Guida vocale DriveNav.",voiceVolume,true)}){Text("Prova voce")}
@@ -466,7 +468,7 @@ class MainActivity:ComponentActivity(){
       ListItem(headlineContent={Text("Avvisi per limiti indicativi")},supportingContent={Text("Se disattivato, i limiti indicativi non generano avvisi visivi o sonori. La segnaletica prevale.")},trailingContent={Switch(checked=approximateSpeedWarning,onCheckedChange={approximateSpeedWarning=it;store.setApproximateSpeedWarning(it)})})
       Text("Limiti non indicativi: oltre il limite per almeno 1 s. Limiti indicativi: oltre +3 km/h per almeno 1 s, se abilitati. Non è una tolleranza legale.",style=MaterialTheme.typography.bodySmall)
        ListItem(headlineContent={Text("Limiti in guida libera")},supportingContent={Text(if(localRoadReady)"Fonte autonoma DriveNav. Nessun limite in caso di dati incerti." else "Scarica l’archivio limiti da Mappe e dati offline. Senza dati verificati il limite non viene mostrato.")},trailingContent={Switch(freeDriveLimits,{freeDriveLimits=it;store.setFreeDriveLimits(it)})})
-       ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Richiede l’archivio autovelox scaricato. Punti indicativi, data e direzione non verificate; nessun avviso sonoro né Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
+       ListItem(headlineContent={Text("Punti autovelox e telecamere sulla mappa")},supportingContent={Text("Con e senza itinerario. Richiede l’archivio autovelox scaricato. Punti indicativi, data e direzione non verificate; durante la navigazione avviso per i punti sul percorso; nessun Tutor attivo.")},trailingContent={Switch(cameraMapPoints,{cameraMapPoints=it;store.setCameraMapPoints(it)})})
        Text("Scarica o elimina gli archivi in Mappe e dati offline.",style=MaterialTheme.typography.bodySmall)
        ListItem(headlineContent={Text("Mostra semafori")},supportingContent={Text("Punti OSM locali con e senza itinerario. Richiede l’archivio semafori scaricato. Non indica lo stato del segnale.")},trailingContent={Switch(signalMapPoints,{signalMapPoints=it;store.setSignalMapPoints(it)})})
 
@@ -536,6 +538,10 @@ class MainActivity:ComponentActivity(){
        Box(Modifier.weight(1f).fillMaxWidth()){
         OfflineMapPanel(store,selected,dark,target,Modifier.fillMaxSize(),camera,{camera=it},gps=gps,following=following,recenter=recenter,onLocate={locate()},onGesture={following=false;gestureActive=true;showControls()},onGestureEnd={gestureActive=false;showControls()},onMapTap={showControls()},routes=routes.map{it.route.preview},chosenRoute=chosen,routeFollowing=routeFollowing,headingUp=headingUp,autoZoom=autoZoom,perspective=perspective,onHeading={headingUp=!headingUp;store.setHeadingUp(headingUp)},onPerspective={perspective=!perspective;store.setPerspective(perspective)},progress=routeProgress.takeIf{session.trackedPreview===activePreview},showZoomButtons=zoomButtons,maneuver=maneuver,overview=overview,progressState=if(session.trackedPreview===activePreview)progressState else ProgressState.WAITING,roadLimit=roadLimit,onHighwayExit={exitInfo=it;JourneyRegistry.controller?.highwayExit(activePreview,rawManeuver?.hint?.index,it)},miniMode=inPip,cameraPoints=cameraPoints,onViewport={viewport=it},onStreetName={streetName=it},speedAdvisory=if(visualSpeedWarning)SpeedAdvisoryPolicy.classify(roadLimit,SpeedAdvisoryPolicy.freshSpeed(gps.fix,android.os.SystemClock.elapsedRealtimeNanos()),approximateSpeedWarning)else SpeedAdvisory.NONE)
         if(!inPip)arrivalNotice?.let{ArrivalBanner(it,dark,Modifier.align(Alignment.TopCenter).padding(12.dp))}
+        if(!inPip&&routeFollowing){
+         NavSoundMenu(navSound,localCameraReady,{navSound=it;store.setNavSound(it);JourneyRegistry.controller?.soundChanged()},Modifier.align(Alignment.TopEnd).padding(12.dp))
+         JourneyRegistry.state.cameraAhead.value?.let{CameraNotice(it,Modifier.align(Alignment.BottomCenter).padding(12.dp))}
+        }
         if(!inPip&&!routeFollowing&&target==null&&!searchOpen)routeError?.let{message->Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface){Text(message,modifier=Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error)}}
         if(!inPip&&!routeFollowing&&!searchOpen&&target==null&&!signalsHintDismissed&&signalMapPoints&&signalsChecked&&localSignalReady.isEmpty()&&routeError==null&&arrivalNotice==null)
          Surface(Modifier.align(Alignment.TopCenter).padding(start=76.dp,end=76.dp,top=10.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
