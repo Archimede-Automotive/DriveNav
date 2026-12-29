@@ -84,7 +84,7 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
  }
 }
 
-@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,overview:Boolean,controls:Boolean,onControls:()->Unit,onRecenter:()->Unit,onOverview:()->Unit,onEnd:()->Unit,onRecalculate:()->Unit,initialSeconds:Int=0){
+@Composable internal fun ActiveRoutePanel(destination:String,progress:RouteProgress?,state:ProgressState,dark:Boolean,rerouting:Boolean,error:String?,overview:Boolean,controls:Boolean,onControls:()->Unit,onRecenter:()->Unit,onOverview:()->Unit,onEnd:()->Unit,onRecalculate:()->Unit,initialSeconds:Int=0,onAddStop:()->Unit={}){
  val c=cockpit(dark)
  val valid=state==ProgressState.ON_ROUTE&&progress!=null
  // Even with a stationary fix, the wall clock advances. Never subtract elapsed wall time
@@ -116,6 +116,14 @@ private fun cockpit(dark:Boolean)=if(dark)CockpitColors(Color(0xFF131D2B),Color(
      Button(onClick=onRecenter,modifier=Modifier.weight(1f).heightIn(min=56.dp),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(4.dp),colors=ButtonDefaults.buttonColors(containerColor=c.line,contentColor=c.text)){Text("Ricentra")}
      Button(onClick=onOverview,enabled=!overview,modifier=Modifier.weight(1f).heightIn(min=56.dp),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(4.dp),colors=ButtonDefaults.buttonColors(containerColor=c.line,contentColor=c.text)){Text("Sommario")}
      Button(onClick=onEnd,modifier=Modifier.weight(1f).heightIn(min=56.dp),shape=RoundedCornerShape(14.dp),contentPadding=PaddingValues(4.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFF06470),contentColor=Color(0xFF211015))){Text("Termina")}
+    }
+    val context=androidx.compose.ui.platform.LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+     TextButton(onClick=onAddStop,modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Aggiungi tappa")}
+     TextButton(enabled=valid,onClick={
+      val send=android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT,"Arrivo previsto alle "+eta+" a "+destination+" (mancano "+km+").")
+      runCatching{context.startActivity(android.content.Intent.createChooser(send,"Condividi arrivo"))}
+     },modifier=Modifier.weight(1f).heightIn(min=48.dp)){Text("Condividi arrivo")}
     }
    }
    if(!valid&&progress!=null)Text("Ultima stima valida · non aggiornata",color=c.warning,modifier=Modifier.padding(horizontal=14.dp,vertical=4.dp),style=MaterialTheme.typography.labelSmall)

@@ -234,6 +234,8 @@ class MainActivity:ComponentActivity(){
  val cameraPoints=localCameraPoints+localSignalPoints
  val activePreview=if(routeFollowing)routes.getOrNull(chosen)?.route?.preview else null
  var routeProgress by session.routeProgress
+ var finalTarget by session.finalTarget
+ var stopAlong by remember{mutableStateOf<List<RoutePoint>?>(null)}
  var progressState by session.progressState
  val tracker=remember(activePreview){activePreview?.let{RouteProgressTracker(it)}}
  val rawManeuver=if(progressState==ProgressState.ON_ROUTE && !routeBusy && gps.fix!=null&&session.trackedPreview===activePreview)tracker?.maneuver(routeProgress) else null
@@ -244,6 +246,7 @@ class MainActivity:ComponentActivity(){
  val maneuver=rawManeuver?.let{it.copy(hint=it.hint.copy(highway=exitInfo))}
  val localRoadReady=remember(localCameraRevision){LocalRoadLimits.hasArchive(context)}
  val freeDriveActive=!nationalUpdating&&freeDriveLimits&&gpsEnabled&&gpsPermission&&!routeFollowing&&screen=="map"&&!searchOpen&&!inPip
+ val freeCamera=rememberFreeDriveCamera(gps,!routeFollowing&&screen=="map"&&!searchOpen&&!inPip&&gpsEnabled&&gpsPermission&&localCameraReady,voice,navSound,speedAlertVolume)
  val localFreeLimit=rememberLocalFreeDriveLimit(gps,freeDriveActive&&localRoadReady,localCameraRevision,voice,speedAlertMode,speedAlertVolume,approximateSpeedWarning)
  val freeLimit=localFreeLimit
  val roadLimit=if(!routeFollowing)freeLimit else if(progressState==ProgressState.ON_ROUTE&&!routeBusy&&session.trackedPreview===activePreview&&SpeedAdvisoryPolicy.currentMatch(gps.fix,routeProgress?.elapsedNanos,android.os.SystemClock.elapsedRealtimeNanos()))tracker?.limit(routeProgress)else null
@@ -542,6 +545,18 @@ class MainActivity:ComponentActivity(){
          NavSoundMenu(navSound,localCameraReady,{navSound=it;store.setNavSound(it);JourneyRegistry.controller?.soundChanged()},Modifier.align(Alignment.TopEnd).padding(12.dp))
          JourneyRegistry.state.cameraAhead.value?.let{CameraNotice(it,Modifier.align(Alignment.BottomCenter).padding(12.dp))}
         }
+        freeCamera?.let{CameraNotice(it,Modifier.align(Alignment.BottomCenter).padding(12.dp))}
+        if(!inPip&&!routeFollowing&&!searchOpen&&target==null)finalTarget?.let{next->
+         Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp),shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surface,shadowElevation=6.dp){
+          Column(Modifier.padding(12.dp)){
+           Text("Dopo la tappa: "+next.name,style=MaterialTheme.typography.titleMedium,maxLines=2)
+           Row{
+            Button(onClick={finalTarget=null;stopAlong=null;target=next;calculateRoute()},modifier=Modifier.heightIn(min=48.dp)){Text("Continua")}
+            TextButton(onClick={finalTarget=null;stopAlong=null},modifier=Modifier.heightIn(min=48.dp)){Text("Annulla")}
+           }
+          }
+         }
+        }
         if(!inPip&&!routeFollowing&&target==null&&!searchOpen)routeError?.let{message->Surface(Modifier.align(Alignment.TopCenter).padding(12.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface){Text(message,modifier=Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error)}}
         if(!inPip&&!routeFollowing&&!searchOpen&&target==null&&!signalsHintDismissed&&signalMapPoints&&signalsChecked&&localSignalReady.isEmpty()&&routeError==null&&arrivalNotice==null)
          Surface(Modifier.align(Alignment.TopCenter).padding(start=76.dp,end=76.dp,top=10.dp),shape=MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
@@ -559,8 +574,8 @@ class MainActivity:ComponentActivity(){
         }
         if(searchOpen&&!routeFollowing&&!inPip)key(searchSerial){
          PremiumSearchPanel(store,selected,Modifier.fillMaxSize(),gps.fix?.let{RoutePoint(it.lat,it.lon)},searchInitial,{searchOpen=false;searchInitial=""}){item->
-          clearRoute();target=item;following=false;camera=null;searchOpen=false;searchInitial=""
-         }
+          clearRoute();target=item;following=false;camera=null;searchOpen=false;searchInitial="";stopAlong=null
+         },alongRoute=stopAlong
         }
        }
       }
@@ -568,7 +583,11 @@ class MainActivity:ComponentActivity(){
        routeError?.let{Text(it,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(horizontal=12.dp,vertical=4.dp))}
        RouteChoicePanel(routes,chosen,{chosen=it},{startRoute()},{draftPrefs=routePrefs;filterDialog=true},{clearRoute()},routePartial,routeBusy,Modifier.fillMaxWidth().weight(if(routes.size>=3)1f else 0.85f))
       }else if(routeFollowing){
-       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,overview,showDrivingControls||overview||!following,{showControls()},{locate()},{showOverview()},{endDialog=true},{reroute()},session.initialJourneySeconds.intValue)
+       ActiveRoutePanel(target?.name.orEmpty(),routeProgress,progressState,dark,routeBusy,routeError,overview,showDrivingControls||overview||!following,{showControls()},{locate()},{showOverview()},{endDialog=true},{reroute()},session.initialJourneySeconds.intValue,onAddStop={
+        finalTarget=target
+        stopAlong=activePreview?.points?.drop(routeProgress?.segment?:0)
+        clearRoute();target=null;following=gpsEnabled;searchInitial="";searchSerial++;searchOpen=true
+       })
       }else if(!searchOpen)target?.let{item->
        Surface(color=MaterialTheme.colorScheme.surface,tonalElevation=3.dp){
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){

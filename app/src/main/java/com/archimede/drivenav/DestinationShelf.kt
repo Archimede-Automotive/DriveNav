@@ -13,7 +13,7 @@ internal class DestinationShelf(context:Context){
   CityResult(o.getString("name").take(200),o.optString("context").take(240),lat,lon,o.optString("kind").take(30))
  }.getOrNull()
  fun saved(slot:String):CityResult?=runCatching{decode(JSONObject(prefs.getString(slot,"")!!))}.getOrNull()
- fun save(slot:String,p:CityResult){require(slot=="home"||slot=="work");prefs.edit().putString(slot,encode(p).toString()).apply()}
+ fun save(slot:String,p:CityResult){require(slot=="home"||slot=="work"||slot=="parking");prefs.edit().putString(slot,encode(p).toString()).apply()}
  fun remove(slot:String){require(slot=="home"||slot=="work");prefs.edit().remove(slot).apply()}
  fun enabled()=prefs.getBoolean("history_enabled",false)
  fun setEnabled(value:Boolean){val e=prefs.edit().putBoolean("history_enabled",value);if(!value)e.remove("recent");e.apply()}
