@@ -3,23 +3,45 @@ package com.archimede.drivenav
 import android.content.Intent
 import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
+private fun soundIcon(sound:NavSound)=when(sound){
+ NavSound.MUTE->R.drawable.ic_sound_off
+ NavSound.CAMERAS->R.drawable.ic_sound_alerts
+ NavSound.ALL->R.drawable.ic_sound_on
+}
+
+/** One round speaker button that opens into the three familiar choices:
+ * muted, alerts only, everything. */
 @Composable internal fun NavSoundMenu(current:NavSound,camerasInstalled:Boolean,onSelect:(NavSound)->Unit,modifier:Modifier=Modifier){
  var open by remember{mutableStateOf(false)}
- Box(modifier){
-  FilledTonalButton(onClick={open=true},modifier=Modifier.heightIn(min=56.dp)){Text("Audio: "+current.label+" ▾")}
-  DropdownMenu(expanded=open,onDismissRequest={open=false}){
-   NavSound.values().forEach{option->
-    DropdownMenuItem(text={Text((if(option==current)"✓ " else "")+option.label)},onClick={open=false;onSelect(option)},modifier=Modifier.heightIn(min=56.dp))
+ LaunchedEffect(open){if(open){delay(6000);open=false}}
+ Column(modifier,horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(6.dp)){
+  Surface(shape=CircleShape,color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface,shadowElevation=6.dp){
+   Row{
+    val shown=if(open)listOf(NavSound.MUTE,NavSound.CAMERAS,NavSound.ALL) else listOf(current)
+    shown.forEach{option->
+     IconButton(onClick={if(open){open=false;onSelect(option)}else open=true},modifier=Modifier.size(56.dp)){
+      Icon(painterResource(soundIcon(option)),contentDescription="Audio: "+option.label,modifier=Modifier.size(30.dp),
+       tint=if(option==current)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+     }
+    }
    }
-   if(!camerasInstalled)Text("Autovelox: archivio non scaricato",modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp),style=MaterialTheme.typography.bodySmall)
+  }
+  if(open){
+   Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface){
+    Text(if(camerasInstalled)"Silenzioso · Solo autovelox · Tutto" else "Autovelox: archivio non scaricato",modifier=Modifier.padding(horizontal=10.dp,vertical=4.dp),style=MaterialTheme.typography.labelMedium)
+   }
   }
  }
 }
