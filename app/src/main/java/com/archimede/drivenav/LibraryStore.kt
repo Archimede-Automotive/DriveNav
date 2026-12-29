@@ -33,6 +33,8 @@ internal class LibraryStore(context: Context) {
  fun setSignalMapPoints(value:Boolean){prefs.edit().putBoolean("signalMapPoints",value).apply()}
  fun cameraMapPoints()=prefs.getBoolean("cameraMapPoints",true)
  fun setCameraMapPoints(value:Boolean){prefs.edit().putBoolean("cameraMapPoints",value).apply()}
+ fun navSound()=runCatching{NavSound.valueOf(prefs.getString("navSound",NavSound.ALL.name)!!)}.getOrDefault(NavSound.ALL)
+ fun setNavSound(value:NavSound){prefs.edit().putString("navSound",value.name).apply()}
  fun freeDriveLimits()=prefs.getBoolean("freeDriveLimits",true)
  fun setFreeDriveLimits(value:Boolean){prefs.edit().putBoolean("freeDriveLimits",value).apply()}
  // Standalone migration: legacy central provider is no longer the default, even on updates.
