@@ -575,7 +575,7 @@ class MainActivity:ComponentActivity(){
         if(searchOpen&&!routeFollowing&&!inPip)key(searchSerial){
          PremiumSearchPanel(store,selected,Modifier.fillMaxSize(),gps.fix?.let{RoutePoint(it.lat,it.lon)},searchInitial,{searchOpen=false;searchInitial=""},onSelect={item->
           clearRoute();target=item;following=false;camera=null;searchOpen=false;searchInitial="";stopAlong=null
-         },alongRoute=stopAlong
+         },alongRoute=stopAlong)
         }
        }
       }
