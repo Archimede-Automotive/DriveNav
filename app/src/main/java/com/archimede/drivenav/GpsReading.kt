@@ -102,6 +102,8 @@ internal class GpsMonitor(context:Context){
   if(gnssRegistered)runCatching{manager.unregisterGnssStatusCallback(gnss)}
   listening=false;gnssRegistered=false;raw=null;satellites=null
  }
+ /** Starts the listener only when nobody holds it; never takes it from a journey or a screen. */
+ fun claimIfIdle(token:Any){if(lease.idle())claim(token)}
  fun release(token:Any){if(lease.release(token)){stopHardware();status="GPS disattivato";publish()}}
  fun unavailable(enabled:Boolean,permission:Boolean){if(lease.idle()){status=if(enabled&&!permission)"Consenti la posizione precisa" else "GPS disattivato";publish()}}
 }
