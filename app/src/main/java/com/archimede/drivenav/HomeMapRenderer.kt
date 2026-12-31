@@ -26,6 +26,7 @@ import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.VectorSource
 
+private const val CREDIT_MS=5000L
 private const val EMPTY="{\"type\":\"FeatureCollection\",\"features\":[]}"
 
 /** Draws DriveNav's offline map into a Surface owned by DriveHome, through a private
@@ -86,6 +87,8 @@ internal class HomeMapRenderer(
   root.addView(mapView,FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT))
   val credit=TextView(inner).apply{text="© OpenStreetMap contributors";textSize=10f;setTextColor(Color.WHITE);setBackgroundColor(0x99000000.toInt());setPadding(6,2,6,2)}
   root.addView(credit,FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,FrameLayout.LayoutParams.WRAP_CONTENT,Gravity.BOTTOM or Gravity.END))
+  // OSMF attribution guidelines allow fading after five seconds; full credits stay in DriveNav > Informazioni.
+  credit.postDelayed({credit.visibility=android.view.View.GONE},CREDIT_MS)
   window.setContentView(root)
   window.show()
   resume()
