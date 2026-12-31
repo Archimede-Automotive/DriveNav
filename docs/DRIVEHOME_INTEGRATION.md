@@ -97,6 +97,12 @@ send(s, 2, bundleOf("surface" to holder.surface, "width" to w, "height" to h,
 ```
 (`bundleOf` richiede `androidx.core`; in alternativa usare `Bundle().apply { putParcelable(...) }`.)
 
+## Prestazioni (0.3.38, candidato)
+STATE resta a 1 s (stesso protocollo). La mappa si ridisegna solo se posizione, direzione, zoom, percorso o tema cambiano
+davvero (da fermi ignorate variazioni GPS sotto 6 m), con un fotogramma per cambio e massimo 20 fps. I nomi delle vie
+si rileggono solo dopo spostamento, svolta o nuova manovra. Il client non deve reinviare ATTACH_SURFACE se la superficie
+non cambia, perché ogni invio ricrea la mappa.
+
 ## Da verificare sul NWD G5
 Rendering MapLibre sul display virtuale; aggiornamento GPS con solo la Home visibile; consumo CPU/RAM
 (una seconda MapView esiste solo con la Home collegata); cambio tema; ricalcolo; chiusura forzata di DriveNav.

@@ -45,6 +45,12 @@ internal class HomeMapRenderer(
  private var handle:MapHandle?=null
  private var job:Job?=null
  private var running=false
+ private var wanted=true
+ private var marker:MarkerKey?=null
+ private var camera:CameraKey?=null
+ private var lead:RoutePoint?=null
+ /** Changes when the style is rebuilt, so cached road names are dropped. */
+ var generation=0;private set
  private var closed=false
  private var preview:RoutePreview?=null
  private var suffixSegment=Int.MIN_VALUE
@@ -91,8 +97,9 @@ internal class HomeMapRenderer(
   credit.postDelayed({credit.visibility=android.view.View.GONE},CREDIT_MS)
   window.setContentView(root)
   window.show()
-  resume()
-  mapView.getMapAsync{ready->if(!closed){map=ready;applyStyle()}}
+  // The client may have been hidden while the map files were opening.
+  if(wanted)begin()
+  mapView.getMapAsync{ready->if(!closed){mapView.setMaximumFps(HomeRenderPolicy.MAX_FPS);map=ready;applyStyle()}}
  }
  private fun applyStyle(){
   val m=map?:return
@@ -112,14 +119,17 @@ internal class HomeMapRenderer(
    s.addLayer(SymbolLayer("route-destination-marker","route-destination").withProperties(
     PropertyFactory.iconImage("drivenav-destination-pin"),PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
     PropertyFactory.iconAllowOverlap(true),PropertyFactory.iconIgnorePlacement(true)))
-   style=s;preview=null;suffixSegment=Int.MIN_VALUE;status="READY"
+   style=s;preview=null;suffixSegment=Int.MIN_VALUE;marker=null;camera=null;lead=null;generation++;status="READY"
   }
  }
  fun setDark(value:Boolean){if(value!=dark){dark=value;applyStyle()}}
- fun resume(){val v=view?:return;if(!running&&!closed){v.onStart();v.onResume();running=true}}
- fun pause(){val v=view?:return;if(running){v.onPause();v.onStop();running=false}}
+ fun resume(){wanted=true;begin()}
+ private fun begin(){val v=view?:return;if(!running&&!closed){v.onStart();v.onResume();running=true}}
+ fun pause(){wanted=false;val v=view?:return;if(running){v.onPause();v.onStop();running=false}}
  /** Pan in surface pixels and pinch factor forwarded by the client; follow resumes after 10 s. */
  fun gesture(dx:Float,dy:Float,scale:Float,recenter:Boolean,now:Long){
+  // After any gesture the follow camera must be applied again, even if nothing moved.
+  camera=null
   if(recenter){gestureUntil=0L;zoomOffset=0.0;return}
   val m=map?:return
   if(dx.isFinite()&&dy.isFinite()&&(dx!=0f||dy!=0f)){m.scrollBy(-dx,-dy);gestureUntil=now+10_000L}
@@ -137,20 +147,28 @@ internal class HomeMapRenderer(
   val direction=progress?.let{geometry?.bearingAt(it.along)}?:fix?.let{MotionPolicy.measuredBearing(it)}
   if(direction!=null)bearing=direction
   val point=if(fix==null)null else progress?.point?:RoutePoint(fix.lat,fix.lon)
-  val json=point?.let{pointGeoJson(it.lat,it.lon,direction)}?:EMPTY
-  s.getSourceAs<GeoJsonSource>("gps")?.setGeoJson(if(direction==null)json else EMPTY)
-  s.getSourceAs<GeoJsonSource>("gps-direction")?.setGeoJson(if(direction!=null)json else EMPTY)
-  s.getSourceAs<GeoJsonSource>("gps-accuracy")?.setGeoJson(accuracyGeoJson(if(fix==null||point==null)null else Location("gps").apply{latitude=point.lat;longitude=point.lon;accuracy=fix.accuracy}))
+  val nextMarker=MarkerKey(point,if(point==null)null else direction,HomeRenderPolicy.accuracyStep(fix?.accuracy))
+  if(HomeRenderPolicy.markerChanged(marker,nextMarker,fix?.speed)){
+   marker=nextMarker
+   val json=point?.let{pointGeoJson(it.lat,it.lon,direction)}?:EMPTY
+   s.getSourceAs<GeoJsonSource>("gps")?.setGeoJson(if(direction==null)json else EMPTY)
+   s.getSourceAs<GeoJsonSource>("gps-direction")?.setGeoJson(if(direction!=null)json else EMPTY)
+   s.getSourceAs<GeoJsonSource>("gps-accuracy")?.setGeoJson(accuracyGeoJson(if(fix==null||point==null)null else Location("gps").apply{latitude=point.lat;longitude=point.lon;accuracy=fix.accuracy}))
+  }
   if(point==null||now<gestureUntil)return
   val base=MotionPolicy.navigationZoom(fix?.speed,true).coerceIn(14.5,19.0)
   val zoom=((if(route!=null)ManeuverPolicy.zoom(base,maneuver,fix?.speed) else base)+zoomOffset).coerceIn(8.0,19.0)
-  m.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
-   .target(LatLng(point.lat,point.lon)).zoom(zoom).bearing(bearing).tilt(0.0)
-   .padding(0.0,if(route!=null)spec.height*0.32 else 0.0,0.0,0.0).build()),700)
+  val next=CameraKey(point,zoom,bearing,if(route!=null)spec.height*0.32 else 0.0)
+  if(!HomeRenderPolicy.cameraChanged(camera,next,fix?.speed))return
+  camera=next
+  // One frame per real change: no continuous animation in a preview window.
+  m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
+   .target(LatLng(point.lat,point.lon)).zoom(zoom).bearing(next.bearing).tilt(0.0)
+   .padding(0.0,next.bottomPadding,0.0,0.0).build()))
  }
  private fun drawRoute(s:Style,route:RoutePreview?,progress:RouteProgress?){
   if(route!==preview){
-   preview=route;geometry=route?.let{RouteGeometry(it.points)};suffixSegment=Int.MIN_VALUE
+   preview=route;geometry=route?.let{RouteGeometry(it.points)};suffixSegment=Int.MIN_VALUE;lead=null
    val end=route?.points?.lastOrNull()
    s.getSourceAs<GeoJsonSource>("route-destination")?.setGeoJson(if(end!=null)pointGeoJson(end.lat,end.lon) else EMPTY)
   }
@@ -164,12 +182,17 @@ internal class HomeMapRenderer(
   }
   val sample=progress?.let{geometry?.sample(it.along)}
   val segment=sample?.segment?:-1
-  if(segment!=suffixSegment){
+  val changed=segment!=suffixSegment
+  if(changed){
    val rest=if(sample==null)route.points else route.points.drop(segment+1)
    s.getSourceAs<GeoJsonSource>("route-selected")?.setGeoJson(homeLineGeoJson(rest))
    suffixSegment=segment
   }
   val next=if(sample==null)null else route.points.getOrNull(segment+1)
+  val start=sample?.point
+  val previous=lead
+  if(!changed&&start!=null&&previous!=null&&HomeRenderPolicy.metres(previous,start)<2.0)return
+  lead=start
   s.getSourceAs<GeoJsonSource>("route-lead")?.setGeoJson(if(sample!=null&&next!=null)homeLineGeoJson(listOf(sample.point,next)) else EMPTY)
  }
  /** Road names from the tiles already loaded: (current road, road after the next turn). Null when unsure. */
