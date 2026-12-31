@@ -11,7 +11,7 @@ DriveNav 0.3.36 (code 44) o successiva. Stato: compilato e coperto da test unita
 | Snapshot bitmap via IPC | scartata | costo CPU/memoria, non interattiva |
 
 DriveHome passa la `Surface` di una `SurfaceView`; DriveNav vi disegna mappa, posizione, percorso e attribuzione OSM
-tramite un `VirtualDisplay` privato e una `Presentation`. Pannelli di manovra, ETA e stato li disegna DriveHome
+tramite un `VirtualDisplay` privato e una `Presentation`. Dalla 0.3.37 l'attribuzione scompare dopo 5 s (ammesso dalle linee guida OSMF). Pannelli di manovra, ETA e stato li disegna DriveHome
 con i dati ricevuti.
 
 ## Identità e sicurezza
