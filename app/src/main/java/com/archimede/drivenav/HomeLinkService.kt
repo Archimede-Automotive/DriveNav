@@ -19,7 +19,7 @@ class HomeLinkService:Service(){
  private var death:IBinder.DeathRecipient?=null
  private var renderer:HomeMapRenderer?=null
  private var ticker:Job?=null
- private var visible=true
+ private var visible=false
  private var theme="auto"
  private var sequence=0L
  private var solar:SolarDay?=null
@@ -28,6 +28,9 @@ class HomeLinkService:Service(){
  private var streets:Pair<String?,String?> = null to null
  private var streetsAt=0L
  private var streetsHint=-1
+ private var streetsPoint:RoutePoint?=null
+ private var streetsHeading:Double?=null
+ private var streetsStyle=-1L
 
  private val incoming=Messenger(object:Handler(Looper.getMainLooper()){
   override fun handleMessage(msg:Message){
@@ -39,7 +42,7 @@ class HomeLinkService:Service(){
    if(client==null||(reply!=null&&reply.binder!==client?.binder))return
    when(msg.what){
     HomeLink.MSG_ATTACH_SURFACE->attach(data)
-    HomeLink.MSG_DETACH_SURFACE->{renderer?.close();renderer=null}
+    HomeLink.MSG_DETACH_SURFACE->{renderer?.close();renderer=null;resetStreets()}
     HomeLink.MSG_SET_THEME->{theme=data.getString("theme")?:"auto";renderer?.setDark(dark())}
     HomeLink.MSG_SET_VISIBLE->setVisible(data.getBoolean("visible",true))
     HomeLink.MSG_GESTURE->renderer?.gesture(data.getFloat("dx",0f),data.getFloat("dy",0f),data.getFloat("scale",1f),data.getBoolean("recenter",false),SystemClock.elapsedRealtime())
@@ -82,13 +85,13 @@ class HomeLinkService:Service(){
   startTicking()
  }
  private fun attach(data:Bundle){
-  renderer?.close();renderer=null
+  renderer?.close();renderer=null;resetStreets()
   @Suppress("DEPRECATION")
   val surface=data.getParcelable<Surface>("surface")
   val spec=HomeLinkPolicy.surface(data.getInt("width"),data.getInt("height"),data.getInt("densityDpi"))
   if(surface==null||!surface.isValid||spec==null){surface?.release();runCatching{client?.send(failure("BAD_SURFACE"))};return}
   if(data.containsKey("theme"))theme=data.getString("theme")?:"auto"
-  renderer=HomeMapRenderer(this,scope,surface,spec,dark()).also{it.start();if(!visible)it.pause()}
+  renderer=HomeMapRenderer(this,scope,surface,spec,dark(),visible).also{it.start()}
  }
  private fun setVisible(value:Boolean){
   visible=value
@@ -96,9 +99,9 @@ class HomeLinkService:Service(){
   else{ticker?.cancel();ticker=null;renderer?.pause();NavigationGps.monitor(this).release(gpsToken)}
  }
  private fun startTicking(){
-  if(ticker?.isActive==true)return
+  if(!visible||client==null||ticker?.isActive==true)return
   ticker=scope.launch{
-   while(isActive){
+   while(isActive&&visible&&client!=null){
     try{tick()}catch(e:CancellationException){throw e}catch(_:RemoteException){release()}catch(_:Exception){}
     delay(HomeLink.INTERVAL_MS)
    }
@@ -115,6 +118,7 @@ class HomeLinkService:Service(){
  private fun dark():Boolean=HomeLinkPolicy.dark(theme){ownDark()}
 
  private fun tick(){
+  if(!visible)return
   val target=client?:return
   val state=JourneyRegistry.state
   val monitor=NavigationGps.monitor(this)
@@ -126,19 +130,25 @@ class HomeLinkService:Service(){
   val fix=if(enabled)GpsPolicy.fresh(monitor.reading.fix,SystemClock.elapsedRealtimeNanos()) else null
   val following=state.routeFollowing.value
   val route=if(following)state.routes.value.getOrNull(state.chosen.intValue)?.route?.preview else null
-  if(route!==tracked){tracked=route;tracker=route?.let{RouteProgressTracker(it)};streetsAt=0;streets=null to null}
+  if(route!==tracked){tracked=route;tracker=route?.let{RouteProgressTracker(it)};resetStreets()}
   val progressState=state.progressState.value
   val current=route!=null&&state.trackedPreview===route
   val progress=if(current)state.routeProgress.value else null
   val guiding=current&&fix!=null&&progressState==ProgressState.ON_ROUTE&&!state.routeBusy.value
   val maneuver=if(guiding)tracker?.maneuver(progress) else null
-  renderer?.setDark(dark())
-  renderer?.update(fix,route,if(guiding)progress else null,maneuver,now)
+  val dayDark=dark()
+  val mapRenderer=renderer
+  mapRenderer?.setDark(dayDark)
+  mapRenderer?.update(fix,route,if(guiding)progress else null,maneuver,now)
   val hint=maneuver?.hint?.index?:-1
-  if(now-streetsAt>=3000||hint!=streetsHint){
-   streetsAt=now;streetsHint=hint
-   val point=if(guiding)progress?.point else fix?.let{RoutePoint(it.lat,it.lon)}
-   streets=renderer?.streets(point,fix?.let{MotionPolicy.measuredBearing(it)},route,maneuver)?:(null to null)
+  val point=if(guiding)progress?.point else fix?.let{RoutePoint(it.lat,it.lon)}
+  val heading=fix?.let{MotionPolicy.measuredBearing(it)}
+  val styleVersion=mapRenderer?.styleRevision?:-1L
+  if(point==null||mapRenderer==null||mapRenderer.status!="READY"){resetStreets()}
+  else if(HomeRenderPolicy.queryStreets(now,streetsAt,point,streetsPoint,heading,streetsHeading,
+      following,hint!=streetsHint||styleVersion!=streetsStyle)){
+   streetsAt=now;streetsHint=hint;streetsPoint=point;streetsHeading=heading;streetsStyle=styleVersion
+   streets=mapRenderer.streets(point,heading,route,maneuver)
   }
   val notice=state.arrivalNotice.value?.takeIf{it.untilMillis>now}
   val bundle=Bundle().apply{
@@ -148,7 +158,7 @@ class HomeLinkService:Service(){
    putString("gps",when{!allowed->"PERMISSION";!enabled->"DISABLED";fix==null->"SEARCHING";else->"OK"})
    putString("nav",HomeLinkPolicy.navState(following,progressState,state.routeBusy.value,notice!=null,fix!=null))
    putString("map",renderer?.status?:"NO_SURFACE")
-   putBoolean("dark",dark())
+   putBoolean("dark",dayDark)
    if(fix!=null){
     putDouble("lat",fix.lat);putDouble("lon",fix.lon);putFloat("accuracyM",fix.accuracy)
     GpsPolicy.kmh(fix)?.let{putInt("speedKmh",it)}
@@ -169,13 +179,15 @@ class HomeLinkService:Service(){
   }
   target.send(Message.obtain(null,HomeLink.MSG_STATE).apply{data=bundle})
  }
+ private fun resetStreets(){streets=null to null;streetsAt=0;streetsHint=-1;streetsPoint=null;streetsHeading=null;streetsStyle=-1}
  private fun release(){
+  visible=false
   ticker?.cancel();ticker=null
   val binder=client?.binder;val recipient=death
   if(binder!=null&&recipient!=null)runCatching{binder.unlinkToDeath(recipient,0)}
   client=null;death=null
   renderer?.close();renderer=null
-  tracked=null;tracker=null;streets=null to null
+  tracked=null;tracker=null;resetStreets()
   NavigationGps.monitor(this).release(gpsToken)
  }
 }
