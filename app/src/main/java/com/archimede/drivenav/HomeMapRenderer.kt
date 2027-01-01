@@ -191,6 +191,8 @@ internal class HomeMapRenderer(
   val next=if(sample==null)null else route.points.getOrNull(segment+1)
   val start=sample?.point
   val previous=lead
+  // Without a position on the route the empty lead is already drawn.
+  if(!changed&&start==null)return
   if(!changed&&start!=null&&previous!=null&&HomeRenderPolicy.metres(previous,start)<2.0)return
   lead=start
   s.getSourceAs<GeoJsonSource>("route-lead")?.setGeoJson(if(sample!=null&&next!=null)homeLineGeoJson(listOf(sample.point,next)) else EMPTY)
